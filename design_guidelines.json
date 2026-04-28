@@ -1,0 +1,121 @@
+{
+  "project_name": "Vitabitz Nutrition Data Collection CRM",
+  "theme": "Light",
+  "archetype": "Organic & Earthy",
+  "typography": {
+    "fonts": {
+      "heading": "Cabinet Grotesk, sans-serif",
+      "body": "Manrope, sans-serif"
+    },
+    "scale": {
+      "h1": "text-4xl sm:text-5xl lg:text-6xl tracking-tight leading-none",
+      "h2": "text-2xl sm:text-3xl lg:text-4xl tracking-tight",
+      "h3": "text-xl sm:text-2xl tracking-tight",
+      "h4": "text-lg sm:text-xl",
+      "body": "text-base leading-relaxed",
+      "label": "text-xs tracking-[0.2em] uppercase"
+    },
+    "installation": {
+      "heading": "Import Cabinet Grotesk from fontshare or local assets. If not available, fallback to General Sans.",
+      "body": "Import Manrope via Google Fonts: @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap');"
+    }
+  },
+  "colors": {
+    "background": "#F9F8F3",
+    "surface": "#F2EAD3",
+    "primary": "#557A46",
+    "primary_hover": "#446437",
+    "secondary": "#C08261",
+    "secondary_hover": "#A86D4F",
+    "text_primary": "#1A2B1D",
+    "text_secondary": "#6B7B6E",
+    "border": "#E3D9C1",
+    "success": "#557A46",
+    "destructive": "#C05A5A",
+    "muted": "#EBE4D3"
+  },
+  "layout_and_spacing": {
+    "spacing_scale": "Use p-6, p-8, p-12 for generous breathing room. Avoid tight p-4 unless in dense tables.",
+    "container": "max-w-7xl mx-auto px-6",
+    "radius": "rounded-2xl for main cards, rounded-xl for inner elements. Subtly rounded corners fit the organic theme.",
+    "borders": "1px solid border (#E3D9C1) for structure. Avoid deep drop shadows. Use crisp edges or very diffuse, low-opacity shadows (shadow-[0_8px_32px_rgba(85,122,70,0.05)])."
+  },
+  "components": {
+    "button": "Solid background (primary or secondary) with white text. Hover state must slightly darken the hue. Rounded-full or rounded-xl.",
+    "card": "Flat background (surface or white), 1px subtle border, no heavy shadow.",
+    "header": "Crystal Glassmorphism: backdrop-blur-xl bg-[#F9F8F3]/70, 1px bottom border (#E3D9C1/50).",
+    "forms": "Use Shadcn inputs. Background white, border #E3D9C1. Focus ring: ring-2 ring-[#557A46]/20.",
+    "tables": "Shadcn table component. Left-aligned text. Minimal row borders. Alternate row colors using surface color."
+  },
+  "media": {
+    "images": [
+      {
+        "category": "hero",
+        "description": "Healthy food bowl for landing page hero section",
+        "url": "https://images.unsplash.com/photo-1642339800099-921df1a0a958?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxODd8MHwxfHNlYXJjaHwyfHxoZWFsdGh5JTIwZm9vZCUyMGJvd2x8ZW58MHx8fHwxNzc3MzYyODg4fDA&ixlib=rb-4.1.0&q=85"
+      },
+      {
+        "category": "feature_1",
+        "description": "Nutrition close up, plant focus",
+        "url": "https://images.unsplash.com/photo-1625926947483-f00340a198dd?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NzV8MHwxfHNlYXJjaHwxfHxudXRyaXRpb24lMjB3ZWxsbmVzcyUyMHBsYW50fGVufDB8fHx8MTc3NzM3OTk2NHww&ixlib=rb-4.1.0&q=85"
+      },
+      {
+        "category": "feature_2",
+        "description": "Healthy meal setting",
+        "url": "https://images.unsplash.com/photo-1666819691822-29a09f0992e5?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxODd8MHwxfHNlYXJjaHwxfHxoZWFsdGh5JTIwZm9vZCUyMGJvd2x8ZW58MHx8fHwxNzc3MzYyODg4fDA&ixlib=rb-4.1.0&q=85"
+      },
+      {
+        "category": "avatar",
+        "description": "Salesman/Admin avatar",
+        "url": "https://images.unsplash.com/photo-1758518727592-706e80ebc354?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxODd8MHwxfHNlYXJjaHwyfHxwcm9mZXNzaW9uYWwlMjB3b21hbiUyMHNtaWxpbmclMjBhdmF0YXJ8ZW58MHx8fHwxNzc3Mzc5OTcwfDA&ixlib=rb-4.1.0&q=85"
+      }
+    ],
+    "icons": {
+      "library": "lucide-react",
+      "instruction": "Use lucide-react for all iconography. Keep stroke width at 1.5 for a delicate, refined look."
+    }
+  },
+  "pages_and_features": {
+    "landing_page": {
+      "description": "Marketing page for Vitabitz Nutrition CRM. Needs to feel organic, premium, and trustworthy.",
+      "sections": [
+        "Hero: Large 'Cabinet Grotesk' heading, compelling value prop, primary CTA to Login/Register. Use 'hero' image.",
+        "Features Bento Grid: Highlight offline data collection, secure medical records, salesman tracking. Use 'feature' images inside bento grid items.",
+        "Footer: Minimalist, clean links."
+      ]
+    },
+    "authentication": {
+      "description": "Login/Register for Salesmen and Admin. Split screen layout: Form on left, brand image on right."
+    },
+    "salesman_dashboard": {
+      "description": "Interface for salesmen to add and manage offline patient data.",
+      "features": [
+        "Metrics: Total Records Added, Cities Covered.",
+        "Data Entry Form: Comprehensive form with sections (Personal Details, Medical Condition, Vitals (BP, Sugar, Weight, Height), Notes). Use Shadcn Form, Input, Select, Textarea.",
+        "Records Table: List of their entered records with Edit/Delete actions."
+      ]
+    },
+    "admin_dashboard": {
+      "description": "Overview of all data collected across cities and salesmen.",
+      "features": [
+        "Global Metrics: Total Patients, Total Salesmen Active, Top City.",
+        "Salesman Performance: Table or chart showing records per salesman.",
+        "Master Records Table: All records with advanced Search & Filter (by City, Salesman, Patient Name).",
+        "Export: CSV Export button."
+      ]
+    }
+  },
+  "accessibility_and_testing": {
+    "testing": "All interactive and key informational elements MUST include a data-testid attribute using kebab-case role-based naming (e.g., 'submit-patient-record-button', 'salesman-login-form').",
+    "contrast": "Ensure text over surface and background colors meets minimum contrast ratios. Text primary should be very dark green (#1A2B1D) on off-white backgrounds."
+  },
+  "instructions_to_main_agent": [
+    "Build the application using React, Tailwind CSS, and Shadcn UI components.",
+    "Implement the custom color palette by extending Tailwind config using the hex codes provided.",
+    "Do NOT use Inter or generic sans-serif for headings. Use Cabinet Grotesk or a similar high-impact display font.",
+    "Use generous padding (p-8 to p-12) for cards and sections. Avoid tight, cramped layouts.",
+    "Ensure the application supports the hybrid flow: Landing page -> Login -> Dashboard (Role-based: Salesman/Admin).",
+    "For the Medical Form, use a multi-column grid (grid-cols-1 md:grid-cols-2) to organize the dense fields cleanly.",
+    "Apply the data-testid attributes universally."
+  ]
+}
