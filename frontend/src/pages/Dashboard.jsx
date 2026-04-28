@@ -39,9 +39,12 @@ const PRODUCTS = [
 
 const PAYMENT_STATUSES = ["Paid", "Pending", "Partial"];
 
+const EMPTY_LINE = { name: "", rate: "", qty: "", gst: 18 };
+
 const EMPTY_OUTLET = {
   medical_name: "", owner_name: "", phone: "", city: "", address: "", gst_number: "",
-  products: [], quantity: "", order_value: "", payment_status: "Pending", payment_received: "",
+  product_lines: [{ ...EMPTY_LINE }],
+  payment_status: "Pending", payment_received: "",
   visit_date: new Date().toISOString().slice(0, 10), follow_up_date: "",
   feedback: "", notes: "",
 };
@@ -83,25 +86,43 @@ function OutletDialog({ open, onOpenChange, initial, onSaved }) {
   useEffect(() => {
     if (open) {
       if (initial) {
+        const lines = Array.isArray(initial.product_lines) && initial.product_lines.length > 0
+          ? initial.product_lines.map((l) => ({
+              name: l.name || "", rate: l.rate ?? "", qty: l.qty ?? "", gst: l.gst ?? 18,
+            }))
+          : [{ ...EMPTY_LINE }];
         setForm({
           ...EMPTY_OUTLET, ...initial,
-          quantity: initial.quantity ?? "",
-          order_value: initial.order_value ?? "",
+          product_lines: lines,
           payment_received: initial.payment_received ?? "",
-          products: Array.isArray(initial.products) ? initial.products : [],
           visit_date: initial.visit_date || EMPTY_OUTLET.visit_date,
         });
       } else {
-        setForm(EMPTY_OUTLET);
+        setForm({ ...EMPTY_OUTLET, product_lines: [{ ...EMPTY_LINE }] });
       }
     }
   }, [open, initial]);
 
   const upd = (k) => (e) => setForm({ ...form, [k]: e.target.value });
-  const toggleProduct = (p) => {
-    const list = form.products.includes(p) ? form.products.filter((x) => x !== p) : [...form.products, p];
-    setForm({ ...form, products: list });
+
+  const updLine = (idx, key, value) => {
+    const lines = form.product_lines.map((l, i) => (i === idx ? { ...l, [key]: value } : l));
+    setForm({ ...form, product_lines: lines });
   };
+  const addLine = () => setForm({ ...form, product_lines: [...form.product_lines, { ...EMPTY_LINE }] });
+  const removeLine = (idx) => {
+    const lines = form.product_lines.filter((_, i) => i !== idx);
+    setForm({ ...form, product_lines: lines.length ? lines : [{ ...EMPTY_LINE }] });
+  };
+
+  const lineTotal = (l) => {
+    const rate = Number(l.rate || 0);
+    const qty = Number(l.qty || 0);
+    const gst = Number(l.gst || 0);
+    return rate * qty * (1 + gst / 100);
+  };
+  const grandTotal = form.product_lines.reduce((s, l) => s + lineTotal(l), 0);
+  const totalQty = form.product_lines.reduce((s, l) => s + Number(l.qty || 0), 0);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -111,12 +132,20 @@ function OutletDialog({ open, onOpenChange, initial, onSaved }) {
     }
     setSubmitting(true);
     try {
+      const cleanLines = form.product_lines
+        .filter((l) => (l.name && l.name.trim()) || Number(l.rate) > 0 || Number(l.qty) > 0)
+        .map((l) => ({
+          name: l.name || "",
+          rate: l.rate === "" ? 0 : Number(l.rate),
+          qty: l.qty === "" ? 0 : Number(l.qty),
+          gst: l.gst === "" ? 0 : Number(l.gst),
+        }));
       const payload = {
         ...form,
-        quantity: form.quantity === "" ? 0 : Number(form.quantity),
-        order_value: form.order_value === "" ? 0 : Number(form.order_value),
+        product_lines: cleanLines,
         payment_received: form.payment_received === "" ? 0 : Number(form.payment_received),
       };
+      delete payload.order_value; // server computes
       if (initial?.id) {
         await api.patch(`/outlets/${initial.id}`, payload);
         toast.success("Outlet record updated");
@@ -165,28 +194,63 @@ function OutletDialog({ open, onOpenChange, initial, onSaved }) {
           </div>
 
           <div>
-            <div className="text-xs uppercase tracking-[0.2em] text-vb-primary font-body mb-3">Products supplied</div>
-            <div className="grid sm:grid-cols-2 gap-2 bg-white border border-vb-border rounded-xl p-4">
-              {PRODUCTS.map((p) => (
-                <label key={p} className="flex items-center gap-3 text-sm font-body text-vb-text cursor-pointer py-1">
-                  <Checkbox
-                    checked={form.products.includes(p)}
-                    onCheckedChange={() => toggleProduct(p)}
-                    data-testid={`product-${p.split(" ")[0].toLowerCase()}`}
-                  />
-                  <span>{p}</span>
-                </label>
+            <div className="flex items-center justify-between mb-3">
+              <div className="text-xs uppercase tracking-[0.2em] text-vb-primary font-body">Products supplied</div>
+              <Button type="button" onClick={addLine} variant="ghost" data-testid="add-product-line" className="h-8 text-xs text-vb-primary hover:bg-vb-primary/10 font-body">
+                <Plus className="w-3.5 h-3.5 mr-1" /> Add product
+              </Button>
+            </div>
+            <div className="bg-white border border-vb-border rounded-xl divide-y divide-vb-border/60">
+              <div className="hidden md:grid grid-cols-12 gap-3 px-4 py-2 text-[10px] uppercase tracking-[0.18em] text-vb-text-muted font-body">
+                <div className="col-span-4">Product</div>
+                <div className="col-span-2">Rate (₹)</div>
+                <div className="col-span-2">Qty</div>
+                <div className="col-span-2">GST %</div>
+                <div className="col-span-2 text-right">Total</div>
+              </div>
+              {form.product_lines.map((line, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-3 px-4 py-3 items-center" data-testid={`product-line-${idx}`}>
+                  <div className="col-span-12 md:col-span-4">
+                    <Select value={line.name || ""} onValueChange={(v) => updLine(idx, "name", v)}>
+                      <SelectTrigger data-testid={`line-name-${idx}`} className="h-10 bg-white border-vb-border"><SelectValue placeholder="Select product" /></SelectTrigger>
+                      <SelectContent>
+                        {PRODUCTS.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="col-span-4 md:col-span-2">
+                    <Input data-testid={`line-rate-${idx}`} type="number" min="0" step="0.01" placeholder="Rate" value={line.rate} onChange={(e) => updLine(idx, "rate", e.target.value)} className="h-10 bg-white border-vb-border" />
+                  </div>
+                  <div className="col-span-4 md:col-span-2">
+                    <Input data-testid={`line-qty-${idx}`} type="number" min="0" placeholder="Qty" value={line.qty} onChange={(e) => updLine(idx, "qty", e.target.value)} className="h-10 bg-white border-vb-border" />
+                  </div>
+                  <div className="col-span-4 md:col-span-2">
+                    <Input data-testid={`line-gst-${idx}`} type="number" min="0" max="100" step="0.01" placeholder="GST %" value={line.gst} onChange={(e) => updLine(idx, "gst", e.target.value)} className="h-10 bg-white border-vb-border" />
+                  </div>
+                  <div className="col-span-12 md:col-span-2 flex items-center justify-end gap-2">
+                    <span className="font-display text-sm text-vb-text tabular-nums" data-testid={`line-total-${idx}`}>{inr(lineTotal(line))}</span>
+                    {form.product_lines.length > 1 && (
+                      <Button type="button" variant="ghost" size="icon" onClick={() => removeLine(idx)} data-testid={`remove-line-${idx}`} className="h-7 w-7 text-vb-text-muted hover:text-vb-destructive">
+                        <X className="w-3.5 h-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
               ))}
+              <div className="flex items-center justify-between px-4 py-3 bg-vb-surface/40">
+                <div className="text-xs uppercase tracking-[0.2em] text-vb-text-muted font-body">
+                  Total qty: <span className="text-vb-text font-display tabular-nums" data-testid="total-qty">{totalQty}</span>
+                </div>
+                <div className="text-xs uppercase tracking-[0.2em] text-vb-text-muted font-body">
+                  Order total: <span className="text-vb-primary font-display text-base ml-1 tabular-nums" data-testid="grand-total">{inr(grandTotal)}</span>
+                </div>
+              </div>
             </div>
           </div>
 
           <div>
-            <div className="text-xs uppercase tracking-[0.2em] text-vb-primary font-body mb-3">Order & payment</div>
+            <div className="text-xs uppercase tracking-[0.2em] text-vb-primary font-body mb-3">Payment & visit</div>
             <div className="grid md:grid-cols-3 gap-4">
-              <div><Label className="font-body text-xs">Total quantity</Label>
-                <Input data-testid="outlet-qty" type="number" min="0" value={form.quantity} onChange={upd("quantity")} className="mt-1 bg-white border-vb-border" /></div>
-              <div><Label className="font-body text-xs">Order value (₹)</Label>
-                <Input data-testid="outlet-order-value" type="number" min="0" step="0.01" value={form.order_value} onChange={upd("order_value")} className="mt-1 bg-white border-vb-border" /></div>
               <div>
                 <Label className="font-body text-xs">Payment status</Label>
                 <Select value={form.payment_status} onValueChange={(v) => setForm({ ...form, payment_status: v })}>
@@ -481,19 +545,27 @@ export default function Dashboard() {
                       <div className="text-xs text-vb-text-muted">{o.owner_name || "—"}{o.phone ? ` · ${o.phone}` : ""}</div>
                     </td>
                     <td className="px-4 py-4 text-vb-text">{o.city || "—"}</td>
-                    <td className="px-4 py-4 text-vb-text-muted max-w-[220px]">
-                      {Array.isArray(o.products) && o.products.length > 0 ? (
+                    <td className="px-4 py-4 text-vb-text-muted max-w-[260px]">
+                      {Array.isArray(o.product_lines) && o.product_lines.length > 0 ? (
                         <div className="flex flex-wrap gap-1">
-                          {o.products.slice(0, 2).map((p) => (
-                            <Badge key={p} variant="secondary" className="bg-vb-muted text-vb-text font-body text-[10px] font-normal">{p.split(" ")[0]}</Badge>
+                          {o.product_lines.slice(0, 2).map((p, i) => (
+                            <Badge key={i} variant="secondary" className="bg-vb-muted text-vb-text font-body text-[10px] font-normal">
+                              {(p.name || "").split(" ")[0]} × {p.qty || 0}
+                            </Badge>
                           ))}
-                          {o.products.length > 2 && <Badge variant="secondary" className="bg-vb-muted text-vb-text font-body text-[10px] font-normal">+{o.products.length - 2}</Badge>}
+                          {o.product_lines.length > 2 && (
+                            <Badge variant="secondary" className="bg-vb-muted text-vb-text font-body text-[10px] font-normal">
+                              +{o.product_lines.length - 2}
+                            </Badge>
+                          )}
                         </div>
                       ) : "—"}
                     </td>
                     <td className="px-4 py-4">
                       <div className="font-display text-base text-vb-text">{inr(o.order_value)}</div>
-                      <div className="text-xs text-vb-text-muted">{o.quantity || 0} units</div>
+                      <div className="text-xs text-vb-text-muted">
+                        {(o.product_lines || []).reduce((s, l) => s + Number(l.qty || 0), 0)} units
+                      </div>
                     </td>
                     <td className="px-4 py-4">
                       <PaymentBadge status={o.payment_status} />

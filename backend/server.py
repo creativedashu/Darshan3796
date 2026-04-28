@@ -103,6 +103,13 @@ class LoginIn(BaseModel):
     password: str
 
 
+class ProductLine(BaseModel):
+    name: str = ""
+    rate: Optional[float] = 0          # per-unit rate (₹)
+    qty: Optional[int] = 0
+    gst: Optional[float] = 0           # GST % e.g. 12 or 18
+
+
 class OutletIn(BaseModel):
     medical_name: str = Field(min_length=1)         # Pharmacy / Medical store name
     owner_name: Optional[str] = ""
@@ -111,10 +118,9 @@ class OutletIn(BaseModel):
     address: Optional[str] = ""
     gst_number: Optional[str] = ""
 
-    # Products supplied (any of: Biotin, Melatonin Ashwagandha, Kids Multivitamin, Magnesium Glycinate, Combos)
-    products: Optional[List[str]] = []
-    quantity: Optional[int] = 0
-    order_value: Optional[float] = 0
+    # Per-line product details: name, rate, qty, gst%
+    product_lines: Optional[List[ProductLine]] = []
+    order_value: Optional[float] = 0                 # auto-computed from lines on save
     payment_status: Optional[str] = "Pending"        # Paid | Pending | Partial
     payment_received: Optional[float] = 0
 
@@ -122,6 +128,16 @@ class OutletIn(BaseModel):
     follow_up_date: Optional[str] = ""
     feedback: Optional[str] = ""
     notes: Optional[str] = ""
+
+
+def _compute_order_value(lines: List[dict]) -> float:
+    total = 0.0
+    for ln in lines or []:
+        rate = float(ln.get("rate") or 0)
+        qty = float(ln.get("qty") or 0)
+        gst = float(ln.get("gst") or 0)
+        total += rate * qty * (1 + gst / 100.0)
+    return round(total, 2)
 
 
 # ===== Auth =====
@@ -172,6 +188,9 @@ async def me(user: dict = Depends(get_current_user)):
 async def create_outlet(body: OutletIn, user: dict = Depends(get_current_user)):
     now = datetime.now(timezone.utc).isoformat()
     doc = body.model_dump()
+    # Auto-compute order_value from product_lines if any are present
+    if doc.get("product_lines"):
+        doc["order_value"] = _compute_order_value(doc["product_lines"])
     doc.update({
         "id": str(uuid.uuid4()),
         "salesman_id": user["id"],
@@ -220,7 +239,7 @@ async def export_csv(user: dict = Depends(get_current_user)):
     output = io.StringIO()
     fields = [
         "id", "medical_name", "owner_name", "phone", "city", "address", "gst_number",
-        "products", "quantity", "order_value", "payment_status", "payment_received",
+        "products_summary", "total_qty", "order_value", "payment_status", "payment_received",
         "visit_date", "follow_up_date", "feedback", "notes",
         "salesman_name", "salesman_email", "created_at", "updated_at",
     ]
@@ -228,8 +247,16 @@ async def export_csv(user: dict = Depends(get_current_user)):
     writer.writeheader()
     for it in items:
         row = {**it}
-        if isinstance(row.get("products"), list):
-            row["products"] = ", ".join(row["products"])
+        lines = it.get("product_lines") or []
+        if lines:
+            row["products_summary"] = " | ".join(
+                f"{ln.get('name','')} (Qty:{ln.get('qty',0)}, Rate:{ln.get('rate',0)}, GST:{ln.get('gst',0)}%)"
+                for ln in lines
+            )
+            row["total_qty"] = sum(int(ln.get("qty") or 0) for ln in lines)
+        else:
+            row["products_summary"] = ""
+            row["total_qty"] = 0
         writer.writerow(row)
     output.seek(0)
     return StreamingResponse(
@@ -257,6 +284,8 @@ async def update_outlet(outlet_id: str, body: OutletIn, user: dict = Depends(get
     if user["role"] != "admin" and doc["salesman_id"] != user["id"]:
         raise HTTPException(status_code=403, detail="Forbidden")
     update = body.model_dump()
+    if update.get("product_lines"):
+        update["order_value"] = _compute_order_value(update["product_lines"])
     update["updated_at"] = datetime.now(timezone.utc).isoformat()
     await db.outlets.update_one({"id": outlet_id}, {"$set": update})
     updated = await db.outlets.find_one({"id": outlet_id}, {"_id": 0})
