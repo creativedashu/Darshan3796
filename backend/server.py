@@ -21,23 +21,21 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field, EmailStr
 
 
-# ========= Setup =========
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-JWT_SECRET = os.environ.get('JWT_SECRET', 'change-me-in-production-please-set-jwt-secret')
+JWT_SECRET = os.environ.get('JWT_SECRET', 'change-me')
 JWT_ALGORITHM = "HS256"
-ACCESS_TOKEN_MINUTES = 60 * 24  # 24 hours
+ACCESS_TOKEN_MINUTES = 60 * 24
 
-app = FastAPI(title="Vitabitz Nutrition CRM")
+app = FastAPI(title="Vitabitz CRM")
 api_router = APIRouter(prefix="/api")
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
 
-# ========= Helpers =========
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
@@ -51,9 +49,7 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 def create_access_token(user_id: str, email: str, role: str) -> str:
     payload = {
-        "sub": user_id,
-        "email": email,
-        "role": role,
+        "sub": user_id, "email": email, "role": role,
         "exp": datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_MINUTES),
         "type": "access",
     }
@@ -62,11 +58,8 @@ def create_access_token(user_id: str, email: str, role: str) -> str:
 
 def serialize_user(user: dict) -> dict:
     return {
-        "id": user["id"],
-        "email": user["email"],
-        "name": user["name"],
-        "role": user["role"],
-        "city": user.get("city", ""),
+        "id": user["id"], "email": user["email"], "name": user["name"],
+        "role": user["role"], "city": user.get("city", ""),
         "created_at": user.get("created_at"),
     }
 
@@ -74,9 +67,9 @@ def serialize_user(user: dict) -> dict:
 async def get_current_user(request: Request) -> dict:
     token = request.cookies.get("access_token")
     if not token:
-        auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Bearer "):
-            token = auth_header[7:]
+        h = request.headers.get("Authorization", "")
+        if h.startswith("Bearer "):
+            token = h[7:]
     if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
     try:
@@ -97,13 +90,12 @@ async def require_admin(user: dict = Depends(get_current_user)) -> dict:
     return user
 
 
-# ========= Models =========
+# ===== Models =====
 class RegisterIn(BaseModel):
     email: EmailStr
     password: str = Field(min_length=6)
     name: str = Field(min_length=1)
     city: Optional[str] = ""
-    role: Optional[str] = "salesman"  # only "salesman" can self-register; admin must be created via seed
 
 
 class LoginIn(BaseModel):
@@ -111,44 +103,46 @@ class LoginIn(BaseModel):
     password: str
 
 
-class PatientIn(BaseModel):
-    name: str = Field(min_length=1)
-    age: Optional[int] = None
-    gender: Optional[str] = ""
+class OutletIn(BaseModel):
+    medical_name: str = Field(min_length=1)         # Pharmacy / Medical store name
+    owner_name: Optional[str] = ""
     phone: Optional[str] = ""
     city: str = Field(min_length=1)
     address: Optional[str] = ""
-    medical_condition: Optional[str] = ""
-    blood_pressure: Optional[str] = ""
-    sugar_level: Optional[str] = ""
-    weight: Optional[str] = ""
-    height: Optional[str] = ""
-    medications: Optional[str] = ""
-    allergies: Optional[str] = ""
-    doctor_referral: Optional[str] = ""
+    gst_number: Optional[str] = ""
+
+    # Products supplied (any of: Biotin, Melatonin Ashwagandha, Kids Multivitamin, Magnesium Glycinate, Combos)
+    products: Optional[List[str]] = []
+    quantity: Optional[int] = 0
+    order_value: Optional[float] = 0
+    payment_status: Optional[str] = "Pending"        # Paid | Pending | Partial
+    payment_received: Optional[float] = 0
+
+    visit_date: Optional[str] = ""                   # ISO date string
+    follow_up_date: Optional[str] = ""
+    feedback: Optional[str] = ""
     notes: Optional[str] = ""
 
 
-# ========= Auth Endpoints =========
+# ===== Auth =====
 @api_router.post("/auth/register")
 async def register(body: RegisterIn, response: Response):
     email = body.email.lower().strip()
-    existing = await db.users.find_one({"email": email})
-    if existing:
+    if await db.users.find_one({"email": email}):
         raise HTTPException(status_code=400, detail="Email already registered")
-    user_doc = {
+    user = {
         "id": str(uuid.uuid4()),
         "email": email,
         "name": body.name.strip(),
         "password_hash": hash_password(body.password),
-        "role": "salesman",  # public registration always salesman
+        "role": "salesman",
         "city": (body.city or "").strip(),
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
-    await db.users.insert_one(user_doc)
-    token = create_access_token(user_doc["id"], user_doc["email"], user_doc["role"])
+    await db.users.insert_one(user)
+    token = create_access_token(user["id"], user["email"], user["role"])
     response.set_cookie("access_token", token, httponly=True, secure=False, samesite="lax", max_age=ACCESS_TOKEN_MINUTES * 60, path="/")
-    return {"user": serialize_user(user_doc), "token": token}
+    return {"user": serialize_user(user), "token": token}
 
 
 @api_router.post("/auth/login")
@@ -173,9 +167,9 @@ async def me(user: dict = Depends(get_current_user)):
     return serialize_user(user)
 
 
-# ========= Patients =========
-@api_router.post("/patients")
-async def create_patient(body: PatientIn, user: dict = Depends(get_current_user)):
+# ===== Outlets =====
+@api_router.post("/outlets")
+async def create_outlet(body: OutletIn, user: dict = Depends(get_current_user)):
     now = datetime.now(timezone.utc).isoformat()
     doc = body.model_dump()
     doc.update({
@@ -186,17 +180,18 @@ async def create_patient(body: PatientIn, user: dict = Depends(get_current_user)
         "created_at": now,
         "updated_at": now,
     })
-    await db.patients.insert_one(doc)
+    await db.outlets.insert_one(doc)
     doc.pop("_id", None)
     return doc
 
 
-@api_router.get("/patients")
-async def list_patients(
+@api_router.get("/outlets")
+async def list_outlets(
     user: dict = Depends(get_current_user),
     search: Optional[str] = Query(None),
     city: Optional[str] = Query(None),
     salesman_id: Optional[str] = Query(None),
+    payment_status: Optional[str] = Query(None),
 ):
     q = {}
     if user["role"] != "admin":
@@ -205,148 +200,166 @@ async def list_patients(
         q["salesman_id"] = salesman_id
     if city:
         q["city"] = {"$regex": f"^{city}$", "$options": "i"}
+    if payment_status:
+        q["payment_status"] = payment_status
     if search:
         q["$or"] = [
-            {"name": {"$regex": search, "$options": "i"}},
+            {"medical_name": {"$regex": search, "$options": "i"}},
+            {"owner_name": {"$regex": search, "$options": "i"}},
             {"phone": {"$regex": search, "$options": "i"}},
             {"city": {"$regex": search, "$options": "i"}},
-            {"medical_condition": {"$regex": search, "$options": "i"}},
         ]
-    cursor = db.patients.find(q, {"_id": 0}).sort("created_at", -1)
-    items = await cursor.to_list(2000)
+    items = await db.outlets.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
     return items
 
 
-@api_router.get("/patients/{patient_id}")
-async def get_patient(patient_id: str, user: dict = Depends(get_current_user)):
-    doc = await db.patients.find_one({"id": patient_id}, {"_id": 0})
+@api_router.get("/outlets/export/csv")
+async def export_csv(user: dict = Depends(get_current_user)):
+    q = {} if user["role"] == "admin" else {"salesman_id": user["id"]}
+    items = await db.outlets.find(q, {"_id": 0}).sort("created_at", -1).to_list(10000)
+    output = io.StringIO()
+    fields = [
+        "id", "medical_name", "owner_name", "phone", "city", "address", "gst_number",
+        "products", "quantity", "order_value", "payment_status", "payment_received",
+        "visit_date", "follow_up_date", "feedback", "notes",
+        "salesman_name", "salesman_email", "created_at", "updated_at",
+    ]
+    writer = csv.DictWriter(output, fieldnames=fields, extrasaction="ignore")
+    writer.writeheader()
+    for it in items:
+        row = {**it}
+        if isinstance(row.get("products"), list):
+            row["products"] = ", ".join(row["products"])
+        writer.writerow(row)
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=vitabitz-outlets.csv"},
+    )
+
+
+@api_router.get("/outlets/{outlet_id}")
+async def get_outlet(outlet_id: str, user: dict = Depends(get_current_user)):
+    doc = await db.outlets.find_one({"id": outlet_id}, {"_id": 0})
     if not doc:
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=404, detail="Outlet not found")
     if user["role"] != "admin" and doc["salesman_id"] != user["id"]:
         raise HTTPException(status_code=403, detail="Forbidden")
     return doc
 
 
-@api_router.patch("/patients/{patient_id}")
-async def update_patient(patient_id: str, body: PatientIn, user: dict = Depends(get_current_user)):
-    doc = await db.patients.find_one({"id": patient_id})
+@api_router.patch("/outlets/{outlet_id}")
+async def update_outlet(outlet_id: str, body: OutletIn, user: dict = Depends(get_current_user)):
+    doc = await db.outlets.find_one({"id": outlet_id})
     if not doc:
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=404, detail="Outlet not found")
     if user["role"] != "admin" and doc["salesman_id"] != user["id"]:
         raise HTTPException(status_code=403, detail="Forbidden")
     update = body.model_dump()
     update["updated_at"] = datetime.now(timezone.utc).isoformat()
-    await db.patients.update_one({"id": patient_id}, {"$set": update})
-    updated = await db.patients.find_one({"id": patient_id}, {"_id": 0})
+    await db.outlets.update_one({"id": outlet_id}, {"$set": update})
+    updated = await db.outlets.find_one({"id": outlet_id}, {"_id": 0})
     return updated
 
 
-@api_router.delete("/patients/{patient_id}")
-async def delete_patient(patient_id: str, user: dict = Depends(get_current_user)):
-    doc = await db.patients.find_one({"id": patient_id})
+@api_router.delete("/outlets/{outlet_id}")
+async def delete_outlet(outlet_id: str, user: dict = Depends(get_current_user)):
+    doc = await db.outlets.find_one({"id": outlet_id})
     if not doc:
-        raise HTTPException(status_code=404, detail="Patient not found")
+        raise HTTPException(status_code=404, detail="Outlet not found")
     if user["role"] != "admin" and doc["salesman_id"] != user["id"]:
         raise HTTPException(status_code=403, detail="Forbidden")
-    await db.patients.delete_one({"id": patient_id})
+    await db.outlets.delete_one({"id": outlet_id})
     return {"ok": True}
 
 
-# ========= Stats =========
+# ===== Stats =====
 @api_router.get("/stats")
 async def stats(user: dict = Depends(get_current_user)):
     base_q = {} if user["role"] == "admin" else {"salesman_id": user["id"]}
 
-    total = await db.patients.count_documents(base_q)
-    cities = await db.patients.distinct("city", base_q)
+    total = await db.outlets.count_documents(base_q)
+    cities = await db.outlets.distinct("city", base_q)
     cities = [c for c in cities if c]
 
     pipeline_city = [
         {"$match": base_q},
-        {"$group": {"_id": "$city", "count": {"$sum": 1}}},
-        {"$sort": {"count": -1}},
-        {"$limit": 10},
+        {"$group": {"_id": "$city", "count": {"$sum": 1}, "value": {"$sum": "$order_value"}}},
+        {"$sort": {"count": -1}}, {"$limit": 10},
     ]
     by_city = []
-    async for row in db.patients.aggregate(pipeline_city):
-        by_city.append({"city": row["_id"] or "Unknown", "count": row["count"]})
+    async for row in db.outlets.aggregate(pipeline_city):
+        by_city.append({"city": row["_id"] or "Unknown", "count": row["count"], "value": row.get("value", 0)})
+
+    # Order value totals
+    pipeline_value = [
+        {"$match": base_q},
+        {"$group": {"_id": None, "total": {"$sum": "$order_value"}, "received": {"$sum": "$payment_received"}}},
+    ]
+    totals = {"total": 0, "received": 0}
+    async for row in db.outlets.aggregate(pipeline_value):
+        totals = {"total": row.get("total", 0) or 0, "received": row.get("received", 0) or 0}
+
+    pending_q = {**base_q, "payment_status": {"$in": ["Pending", "Partial"]}}
+    pending_count = await db.outlets.count_documents(pending_q)
 
     result = {
-        "total_records": total,
+        "total_outlets": total,
         "cities_covered": len(cities),
         "top_cities": by_city,
+        "total_order_value": totals["total"],
+        "total_received": totals["received"],
+        "pending_count": pending_count,
     }
 
     if user["role"] == "admin":
         total_salesmen = await db.users.count_documents({"role": "salesman"})
         result["total_salesmen"] = total_salesmen
         pipeline_sales = [
-            {"$group": {"_id": {"id": "$salesman_id", "name": "$salesman_name"}, "count": {"$sum": 1}}},
-            {"$sort": {"count": -1}},
-            {"$limit": 10},
+            {"$group": {
+                "_id": {"id": "$salesman_id", "name": "$salesman_name"},
+                "count": {"$sum": 1}, "value": {"$sum": "$order_value"},
+            }},
+            {"$sort": {"value": -1}}, {"$limit": 10},
         ]
         sales_perf = []
-        async for row in db.patients.aggregate(pipeline_sales):
-            sales_perf.append({"salesman_id": row["_id"]["id"], "salesman_name": row["_id"].get("name") or "—", "count": row["count"]})
+        async for row in db.outlets.aggregate(pipeline_sales):
+            sales_perf.append({
+                "salesman_id": row["_id"]["id"],
+                "salesman_name": row["_id"].get("name") or "—",
+                "count": row["count"],
+                "value": row.get("value", 0) or 0,
+            })
         result["salesman_performance"] = sales_perf
 
     return result
 
 
-# ========= Users (admin only) =========
+# ===== Users =====
 @api_router.get("/users")
 async def list_users(_: dict = Depends(require_admin)):
     users = await db.users.find({}, {"_id": 0, "password_hash": 0}).to_list(1000)
     return users
 
 
-# ========= CSV Export =========
-@api_router.get("/patients/export/csv")
-async def export_csv(user: dict = Depends(get_current_user)):
-    q = {} if user["role"] == "admin" else {"salesman_id": user["id"]}
-    items = await db.patients.find(q, {"_id": 0}).sort("created_at", -1).to_list(10000)
-
-    output = io.StringIO()
-    fields = [
-        "id", "name", "age", "gender", "phone", "city", "address",
-        "medical_condition", "blood_pressure", "sugar_level", "weight", "height",
-        "medications", "allergies", "doctor_referral", "notes",
-        "salesman_name", "salesman_email", "created_at", "updated_at"
-    ]
-    writer = csv.DictWriter(output, fieldnames=fields, extrasaction="ignore")
-    writer.writeheader()
-    for it in items:
-        writer.writerow(it)
-    output.seek(0)
-    return StreamingResponse(
-        iter([output.getvalue()]),
-        media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=vitabitz-patients.csv"},
-    )
-
-
 @api_router.get("/")
 async def root():
-    return {"message": "Vitabitz Nutrition CRM API", "status": "ok"}
+    return {"message": "Vitabitz CRM API", "status": "ok"}
 
 
-# ========= App wiring =========
 app.include_router(api_router)
-
 app.add_middleware(
-    CORSMiddleware,
-    allow_credentials=True,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    CORSMiddleware, allow_credentials=True, allow_origins=["*"],
+    allow_methods=["*"], allow_headers=["*"],
 )
 
 
 @app.on_event("startup")
 async def on_startup():
     await db.users.create_index("email", unique=True)
-    await db.patients.create_index("salesman_id")
-    await db.patients.create_index("city")
+    await db.outlets.create_index("salesman_id")
+    await db.outlets.create_index("city")
 
     admin_email = os.environ.get("ADMIN_EMAIL", "admin@vitabitz.com").lower()
     admin_password = os.environ.get("ADMIN_PASSWORD", "admin123")
@@ -367,7 +380,6 @@ async def on_startup():
             {"email": admin_email},
             {"$set": {"password_hash": hash_password(admin_password), "role": "admin"}},
         )
-        logger.info(f"Updated admin password: {admin_email}")
 
 
 @app.on_event("shutdown")

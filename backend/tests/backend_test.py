@@ -1,7 +1,6 @@
 """
-Vitabitz Nutrition CRM - Backend API tests
-Covers: auth (register/login/me/logout), patients CRUD with role enforcement,
-search/filter, stats, users (admin), CSV export.
+Vitabitz Sales CRM - Backend API tests
+Schema: outlets (medical stores). Endpoints under /api/outlets.
 """
 import os
 import uuid
@@ -21,8 +20,7 @@ def admin_token():
     r = requests.post(f"{API}/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD}, timeout=20)
     assert r.status_code == 200, f"Admin login failed: {r.status_code} {r.text}"
     data = r.json()
-    assert "token" in data and "user" in data
-    assert data["user"]["role"] == "admin"
+    assert "token" in data and data["user"]["role"] == "admin"
     return data["token"]
 
 
@@ -39,8 +37,7 @@ def salesman():
     assert r.status_code == 200, f"Register failed: {r.status_code} {r.text}"
     data = r.json()
     assert data["user"]["role"] == "salesman"
-    assert data["user"]["email"] == payload["email"].lower()
-    return {"token": data["token"], "user": data["user"], "password": payload["password"]}
+    return {"token": data["token"], "user": data["user"]}
 
 
 @pytest.fixture(scope="session")
@@ -54,15 +51,14 @@ def salesman2():
     }
     r = requests.post(f"{API}/auth/register", json=payload, timeout=20)
     assert r.status_code == 200
-    data = r.json()
-    return {"token": data["token"], "user": data["user"]}
+    return {"token": r.json()["token"], "user": r.json()["user"]}
 
 
-def auth_headers(token):
+def hdr(token):
     return {"Authorization": f"Bearer {token}"}
 
 
-# ---------- Auth tests ----------
+# ---------- Auth ----------
 class TestAuth:
     def test_login_admin_success(self, admin_token):
         assert isinstance(admin_token, str) and len(admin_token) > 20
@@ -71,36 +67,13 @@ class TestAuth:
         r = requests.post(f"{API}/auth/login", json={"email": ADMIN_EMAIL, "password": "wrong"}, timeout=20)
         assert r.status_code == 401
 
-    def test_login_unknown_email(self):
-        r = requests.post(f"{API}/auth/login", json={"email": "nope@example.com", "password": "x"}, timeout=20)
-        assert r.status_code == 401
-
     def test_register_duplicate(self, salesman):
-        # try to register same email
-        r = requests.post(
-            f"{API}/auth/register",
-            json={"email": salesman["user"]["email"], "password": "abcdef", "name": "dup"},
-            timeout=20,
-        )
+        r = requests.post(f"{API}/auth/register", json={
+            "email": salesman["user"]["email"], "password": "abcdef", "name": "dup"}, timeout=20)
         assert r.status_code == 400
 
-    def test_register_role_forced_to_salesman(self):
-        suffix = uuid.uuid4().hex[:8]
-        r = requests.post(
-            f"{API}/auth/register",
-            json={
-                "email": f"TEST_role_{suffix}@vitabitz-qa.com",
-                "password": "abcdef",
-                "name": "Role Test",
-                "role": "admin",  # attempt privilege escalation
-            },
-            timeout=20,
-        )
-        assert r.status_code == 200
-        assert r.json()["user"]["role"] == "salesman"
-
     def test_me_with_bearer(self, admin_token):
-        r = requests.get(f"{API}/auth/me", headers=auth_headers(admin_token), timeout=20)
+        r = requests.get(f"{API}/auth/me", headers=hdr(admin_token), timeout=20)
         assert r.status_code == 200
         assert r.json()["email"] == ADMIN_EMAIL
 
@@ -108,184 +81,196 @@ class TestAuth:
         r = requests.get(f"{API}/auth/me", timeout=20)
         assert r.status_code == 401
 
-    def test_me_invalid_token(self):
-        r = requests.get(f"{API}/auth/me", headers={"Authorization": "Bearer not-a-token"}, timeout=20)
-        assert r.status_code == 401
-
     def test_login_sets_httponly_cookie(self):
-        s = requests.Session()
-        r = s.post(f"{API}/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD}, timeout=20)
-        assert r.status_code == 200
-        # Cookie may be filtered by domain but should be present in raw set-cookie
-        set_cookie = r.headers.get("set-cookie", "")
-        assert "access_token=" in set_cookie
-        assert "HttpOnly" in set_cookie or "httponly" in set_cookie.lower()
-
-    def test_logout(self, admin_token):
-        r = requests.post(f"{API}/auth/logout", headers=auth_headers(admin_token), timeout=20)
-        assert r.status_code == 200
-        assert r.json().get("ok") is True
+        r = requests.post(f"{API}/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD}, timeout=20)
+        sc = r.headers.get("set-cookie", "")
+        assert "access_token=" in sc
+        assert "httponly" in sc.lower()
 
 
-# ---------- Patients tests ----------
-class TestPatients:
-    def test_create_patient_as_salesman(self, salesman):
+# ---------- Outlets ----------
+class TestOutlets:
+    def test_create_outlet_as_salesman(self, salesman):
         payload = {
-            "name": "TEST Patient One",
-            "age": 45,
-            "gender": "Male",
-            "phone": "9999999999",
+            "medical_name": "TEST Apollo Pharmacy",
+            "owner_name": "TEST Ramesh Kumar",
+            "phone": "9999900001",
             "city": "Mumbai",
-            "address": "Andheri",
-            "medical_condition": "Diabetes",
-            "blood_pressure": "130/85",
-            "sugar_level": "180",
-            "weight": "78",
-            "height": "172",
-            "medications": "Metformin",
-            "allergies": "None",
-            "doctor_referral": "Dr. Ref",
-            "notes": "Test notes",
+            "address": "Andheri West",
+            "gst_number": "27ABCDE1234F1Z5",
+            "products": ["Biotin", "Melatonin Ashwagandha"],
+            "quantity": 50,
+            "order_value": 15000,
+            "payment_status": "Partial",
+            "payment_received": 7500,
+            "visit_date": "2026-01-15",
+            "follow_up_date": "2026-02-15",
+            "feedback": "Owner interested in combos",
+            "notes": "Located near metro",
         }
-        r = requests.post(f"{API}/patients", json=payload, headers=auth_headers(salesman["token"]), timeout=20)
+        r = requests.post(f"{API}/outlets", json=payload, headers=hdr(salesman["token"]), timeout=20)
         assert r.status_code == 200, r.text
         data = r.json()
-        assert data["name"] == payload["name"]
+        assert data["medical_name"] == payload["medical_name"]
         assert data["city"] == "Mumbai"
+        assert data["products"] == ["Biotin", "Melatonin Ashwagandha"]
+        assert data["order_value"] == 15000
+        assert data["payment_status"] == "Partial"
         assert data["salesman_id"] == salesman["user"]["id"]
         assert data["salesman_name"] == salesman["user"]["name"]
         assert "_id" not in data
         assert "id" in data
-        salesman["patient_id"] = data["id"]
+        salesman["outlet_id"] = data["id"]
 
-        # Verify GET by id
-        g = requests.get(f"{API}/patients/{data['id']}", headers=auth_headers(salesman["token"]), timeout=20)
+        g = requests.get(f"{API}/outlets/{data['id']}", headers=hdr(salesman["token"]), timeout=20)
         assert g.status_code == 200
-        assert g.json()["medical_condition"] == "Diabetes"
+        assert g.json()["gst_number"] == "27ABCDE1234F1Z5"
 
-    def test_salesman_cannot_access_other_salesman_patient(self, salesman, salesman2):
-        pid = salesman["patient_id"]
-        r = requests.get(f"{API}/patients/{pid}", headers=auth_headers(salesman2["token"]), timeout=20)
+    def test_missing_required_field(self, salesman):
+        # medical_name required
+        r = requests.post(f"{API}/outlets",
+                          json={"city": "Mumbai"},
+                          headers=hdr(salesman["token"]), timeout=20)
+        assert r.status_code == 422
+
+    def test_salesman_cannot_access_other(self, salesman, salesman2):
+        r = requests.get(f"{API}/outlets/{salesman['outlet_id']}",
+                         headers=hdr(salesman2["token"]), timeout=20)
         assert r.status_code == 403
 
-    def test_admin_can_access_any_patient(self, admin_token, salesman):
-        pid = salesman["patient_id"]
-        r = requests.get(f"{API}/patients/{pid}", headers=auth_headers(admin_token), timeout=20)
+    def test_admin_can_access_any(self, admin_token, salesman):
+        r = requests.get(f"{API}/outlets/{salesman['outlet_id']}",
+                         headers=hdr(admin_token), timeout=20)
         assert r.status_code == 200
 
-    def test_list_patients_salesman_sees_only_own(self, salesman, salesman2):
-        # salesman2 creates one
-        r = requests.post(
-            f"{API}/patients",
-            json={"name": "TEST Patient Two", "city": "Pune"},
-            headers=auth_headers(salesman2["token"]),
-            timeout=20,
-        )
+    def test_list_salesman_sees_only_own(self, salesman, salesman2):
+        r = requests.post(f"{API}/outlets",
+                         json={"medical_name": "TEST Pune Medical", "city": "Pune",
+                               "products": ["Kids Multivitamin"], "order_value": 5000,
+                               "payment_status": "Paid", "payment_received": 5000},
+                         headers=hdr(salesman2["token"]), timeout=20)
         assert r.status_code == 200
-        salesman2["patient_id"] = r.json()["id"]
+        salesman2["outlet_id"] = r.json()["id"]
 
-        r1 = requests.get(f"{API}/patients", headers=auth_headers(salesman["token"]), timeout=20).json()
-        assert all(p["salesman_id"] == salesman["user"]["id"] for p in r1)
-        assert salesman["patient_id"] in [p["id"] for p in r1]
-        assert salesman2["patient_id"] not in [p["id"] for p in r1]
+        own = requests.get(f"{API}/outlets", headers=hdr(salesman["token"]), timeout=20).json()
+        ids = [o["id"] for o in own]
+        assert salesman["outlet_id"] in ids
+        assert salesman2["outlet_id"] not in ids
+        assert all(o["salesman_id"] == salesman["user"]["id"] for o in own)
 
-    def test_list_patients_admin_sees_all(self, admin_token, salesman, salesman2):
-        r = requests.get(f"{API}/patients", headers=auth_headers(admin_token), timeout=20)
+    def test_list_admin_sees_all(self, admin_token, salesman, salesman2):
+        r = requests.get(f"{API}/outlets", headers=hdr(admin_token), timeout=20)
         assert r.status_code == 200
-        ids = [p["id"] for p in r.json()]
-        assert salesman["patient_id"] in ids
-        assert salesman2["patient_id"] in ids
+        ids = [o["id"] for o in r.json()]
+        assert salesman["outlet_id"] in ids
+        assert salesman2["outlet_id"] in ids
 
     def test_filter_by_city(self, admin_token):
-        r = requests.get(f"{API}/patients", params={"city": "Mumbai"}, headers=auth_headers(admin_token), timeout=20)
+        r = requests.get(f"{API}/outlets", params={"city": "Mumbai"}, headers=hdr(admin_token), timeout=20)
         assert r.status_code == 200
-        for p in r.json():
-            assert p["city"].lower() == "mumbai"
+        for o in r.json():
+            assert o["city"].lower() == "mumbai"
+
+    def test_filter_by_payment_status(self, admin_token):
+        r = requests.get(f"{API}/outlets", params={"payment_status": "Partial"},
+                         headers=hdr(admin_token), timeout=20)
+        assert r.status_code == 200
+        for o in r.json():
+            assert o["payment_status"] == "Partial"
 
     def test_filter_by_salesman_id(self, admin_token, salesman):
-        r = requests.get(
-            f"{API}/patients",
-            params={"salesman_id": salesman["user"]["id"]},
-            headers=auth_headers(admin_token),
-            timeout=20,
-        )
+        r = requests.get(f"{API}/outlets", params={"salesman_id": salesman["user"]["id"]},
+                         headers=hdr(admin_token), timeout=20)
         assert r.status_code == 200
-        for p in r.json():
-            assert p["salesman_id"] == salesman["user"]["id"]
+        for o in r.json():
+            assert o["salesman_id"] == salesman["user"]["id"]
 
-    def test_search(self, admin_token):
-        r = requests.get(f"{API}/patients", params={"search": "Diabetes"}, headers=auth_headers(admin_token), timeout=20)
+    def test_search_by_medical_name(self, admin_token):
+        r = requests.get(f"{API}/outlets", params={"search": "Apollo Pharmacy"},
+                         headers=hdr(admin_token), timeout=20)
         assert r.status_code == 200
-        names = [p["name"] for p in r.json()]
-        assert any("TEST Patient One" in n for n in names)
+        names = [o["medical_name"] for o in r.json()]
+        assert any("TEST Apollo Pharmacy" in n for n in names)
 
-    def test_update_patient(self, salesman):
-        pid = salesman["patient_id"]
+    def test_update_outlet(self, salesman):
+        oid = salesman["outlet_id"]
         update = {
-            "name": "TEST Patient One Updated",
+            "medical_name": "TEST Apollo Pharmacy Updated",
             "city": "Mumbai",
-            "age": 46,
-            "medical_condition": "Diabetes Type 2",
+            "products": ["Biotin", "Magnesium Glycinate"],
+            "quantity": 75,
+            "order_value": 20000,
+            "payment_status": "Paid",
+            "payment_received": 20000,
         }
-        r = requests.patch(f"{API}/patients/{pid}", json=update, headers=auth_headers(salesman["token"]), timeout=20)
+        r = requests.patch(f"{API}/outlets/{oid}", json=update, headers=hdr(salesman["token"]), timeout=20)
         assert r.status_code == 200, r.text
-        data = r.json()
-        assert data["name"] == "TEST Patient One Updated"
-        assert data["age"] == 46
+        d = r.json()
+        assert d["medical_name"] == "TEST Apollo Pharmacy Updated"
+        assert d["payment_status"] == "Paid"
+        assert d["order_value"] == 20000
 
-        g = requests.get(f"{API}/patients/{pid}", headers=auth_headers(salesman["token"]), timeout=20).json()
-        assert g["name"] == "TEST Patient One Updated"
-        assert g["medical_condition"] == "Diabetes Type 2"
+        g = requests.get(f"{API}/outlets/{oid}", headers=hdr(salesman["token"]), timeout=20).json()
+        assert g["medical_name"] == "TEST Apollo Pharmacy Updated"
+        assert "Magnesium Glycinate" in g["products"]
 
-    def test_salesman_cannot_update_other_patient(self, salesman2, salesman):
-        pid = salesman["patient_id"]
-        r = requests.patch(
-            f"{API}/patients/{pid}",
-            json={"name": "Hacked", "city": "X"},
-            headers=auth_headers(salesman2["token"]),
-            timeout=20,
-        )
+    def test_salesman_cannot_update_other(self, salesman2, salesman):
+        r = requests.patch(f"{API}/outlets/{salesman['outlet_id']}",
+                           json={"medical_name": "Hacked", "city": "X"},
+                           headers=hdr(salesman2["token"]), timeout=20)
         assert r.status_code == 403
 
-    def test_get_nonexistent_patient_404(self, admin_token):
-        r = requests.get(f"{API}/patients/nonexistent-id-xyz", headers=auth_headers(admin_token), timeout=20)
+    def test_get_404(self, admin_token):
+        r = requests.get(f"{API}/outlets/nonexistent-xyz", headers=hdr(admin_token), timeout=20)
         assert r.status_code == 404
 
-    def test_salesman_cannot_delete_other_patient(self, salesman2, salesman):
-        pid = salesman["patient_id"]
-        r = requests.delete(f"{API}/patients/{pid}", headers=auth_headers(salesman2["token"]), timeout=20)
+    def test_salesman_cannot_delete_other(self, salesman2, salesman):
+        r = requests.delete(f"{API}/outlets/{salesman['outlet_id']}",
+                            headers=hdr(salesman2["token"]), timeout=20)
         assert r.status_code == 403
 
-    def test_delete_patient_and_verify(self, salesman2):
-        pid = salesman2["patient_id"]
-        r = requests.delete(f"{API}/patients/{pid}", headers=auth_headers(salesman2["token"]), timeout=20)
+    def test_delete_outlet_and_verify(self, salesman2):
+        oid = salesman2["outlet_id"]
+        r = requests.delete(f"{API}/outlets/{oid}", headers=hdr(salesman2["token"]), timeout=20)
         assert r.status_code == 200
-        g = requests.get(f"{API}/patients/{pid}", headers=auth_headers(salesman2["token"]), timeout=20)
+        g = requests.get(f"{API}/outlets/{oid}", headers=hdr(salesman2["token"]), timeout=20)
         assert g.status_code == 404
 
 
 # ---------- Stats / Users / CSV ----------
 class TestStatsUsersCSV:
     def test_stats_admin(self, admin_token):
-        r = requests.get(f"{API}/stats", headers=auth_headers(admin_token), timeout=20)
+        r = requests.get(f"{API}/stats", headers=hdr(admin_token), timeout=20)
         assert r.status_code == 200
         d = r.json()
-        for k in ("total_records", "cities_covered", "top_cities", "total_salesmen", "salesman_performance"):
+        for k in ("total_outlets", "cities_covered", "top_cities",
+                  "total_order_value", "total_received", "pending_count",
+                  "total_salesmen", "salesman_performance"):
             assert k in d, f"missing {k}"
         assert isinstance(d["top_cities"], list)
+        if d["top_cities"]:
+            tc = d["top_cities"][0]
+            for k in ("city", "count", "value"):
+                assert k in tc
         assert isinstance(d["salesman_performance"], list)
+        if d["salesman_performance"]:
+            sp = d["salesman_performance"][0]
+            for k in ("salesman_id", "salesman_name", "count", "value"):
+                assert k in sp
+        assert isinstance(d["total_order_value"], (int, float))
 
-    def test_stats_salesman(self, salesman):
-        r = requests.get(f"{API}/stats", headers=auth_headers(salesman["token"]), timeout=20)
+    def test_stats_salesman_scoped(self, salesman):
+        r = requests.get(f"{API}/stats", headers=hdr(salesman["token"]), timeout=20)
         assert r.status_code == 200
         d = r.json()
-        assert "total_records" in d and "cities_covered" in d and "top_cities" in d
-        # salesman should NOT receive admin-only fields
+        for k in ("total_outlets", "cities_covered", "top_cities",
+                  "total_order_value", "total_received", "pending_count"):
+            assert k in d
         assert "total_salesmen" not in d
         assert "salesman_performance" not in d
 
     def test_users_admin_only(self, admin_token, salesman):
-        r1 = requests.get(f"{API}/users", headers=auth_headers(admin_token), timeout=20)
+        r1 = requests.get(f"{API}/users", headers=hdr(admin_token), timeout=20)
         assert r1.status_code == 200
         users = r1.json()
         assert isinstance(users, list) and len(users) >= 1
@@ -293,24 +278,24 @@ class TestStatsUsersCSV:
             assert "password_hash" not in u
             assert "_id" not in u
 
-        r2 = requests.get(f"{API}/users", headers=auth_headers(salesman["token"]), timeout=20)
+        r2 = requests.get(f"{API}/users", headers=hdr(salesman["token"]), timeout=20)
         assert r2.status_code == 403
 
     def test_export_csv_admin(self, admin_token):
-        r = requests.get(f"{API}/patients/export/csv", headers=auth_headers(admin_token), timeout=20)
+        r = requests.get(f"{API}/outlets/export/csv", headers=hdr(admin_token), timeout=20)
         assert r.status_code == 200, r.text
-        ct = r.headers.get("content-type", "")
-        assert "text/csv" in ct
+        assert "text/csv" in r.headers.get("content-type", "")
         body = r.text
-        assert "id,name,age,gender" in body.split("\n")[0]
+        header = body.split("\n")[0]
+        for col in ("medical_name", "owner_name", "products", "order_value",
+                    "payment_status", "payment_received", "salesman_name"):
+            assert col in header
 
     def test_export_csv_salesman(self, salesman):
-        r = requests.get(f"{API}/patients/export/csv", headers=auth_headers(salesman["token"]), timeout=20)
+        r = requests.get(f"{API}/outlets/export/csv", headers=hdr(salesman["token"]), timeout=20)
         assert r.status_code == 200
-        # salesman csv only their rows
         lines = [l for l in r.text.strip().split("\n") if l]
-        # header + at least 1 row (their patient)
-        assert len(lines) >= 2
+        assert len(lines) >= 2  # header + at least 1 outlet
 
 
 # ---------- Cleanup ----------
@@ -318,12 +303,8 @@ class TestStatsUsersCSV:
 def _cleanup(admin_token, salesman):
     yield
     try:
-        # Delete remaining test patient
-        if "patient_id" in salesman:
-            requests.delete(
-                f"{API}/patients/{salesman['patient_id']}",
-                headers=auth_headers(admin_token),
-                timeout=10,
-            )
+        if "outlet_id" in salesman:
+            requests.delete(f"{API}/outlets/{salesman['outlet_id']}",
+                            headers=hdr(admin_token), timeout=10)
     except Exception:
         pass

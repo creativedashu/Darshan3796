@@ -6,6 +6,7 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Textarea } from "../components/ui/textarea";
+import { Checkbox } from "../components/ui/checkbox";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription
 } from "../components/ui/dialog";
@@ -19,18 +20,36 @@ import {
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
+import { Badge } from "../components/ui/badge";
 import {
-  Sprout, LogOut, Plus, Search, Download, MapPin, Users, Activity,
-  Pencil, Trash2, MoreHorizontal, Filter, X
+  LogOut, Plus, Search, Download, MapPin, Users, Activity, IndianRupee,
+  Pencil, Trash2, MoreHorizontal, Filter, X, Store, AlertCircle
 } from "lucide-react";
 import { toast } from "sonner";
 
-const EMPTY_PATIENT = {
-  name: "", age: "", gender: "", phone: "", city: "", address: "",
-  medical_condition: "", blood_pressure: "", sugar_level: "",
-  weight: "", height: "", medications: "", allergies: "",
-  doctor_referral: "", notes: "",
+const PRODUCTS = [
+  "Biotin 3-in-1 Gummies",
+  "Melatonin Ashwagandha Gummies",
+  "Kids Multivitamin Gummies",
+  "Magnesium Glycinate Tablets",
+  "Glow + Sleep Combo",
+  "Biotin Beauty Duo",
+  "Family Wellness Combo",
+];
+
+const PAYMENT_STATUSES = ["Paid", "Pending", "Partial"];
+
+const EMPTY_OUTLET = {
+  medical_name: "", owner_name: "", phone: "", city: "", address: "", gst_number: "",
+  products: [], quantity: "", order_value: "", payment_status: "Pending", payment_received: "",
+  visit_date: new Date().toISOString().slice(0, 10), follow_up_date: "",
+  feedback: "", notes: "",
 };
+
+function inr(n) {
+  if (n == null || isNaN(n)) return "₹ 0";
+  return "₹ " + Number(n).toLocaleString("en-IN", { maximumFractionDigits: 0 });
+}
 
 function StatCard({ label, value, icon: Icon, accent }) {
   return (
@@ -38,7 +57,7 @@ function StatCard({ label, value, icon: Icon, accent }) {
       <div className="flex items-start justify-between">
         <div>
           <div className="text-xs uppercase tracking-[0.2em] text-vb-text-muted font-body">{label}</div>
-          <div className="font-display text-4xl text-vb-text mt-2 tabular-nums">{value}</div>
+          <div className="font-display text-3xl text-vb-text mt-2 tabular-nums">{value}</div>
         </div>
         <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${accent}`}>
           <Icon className="w-5 h-5" strokeWidth={1.6} />
@@ -48,33 +67,62 @@ function StatCard({ label, value, icon: Icon, accent }) {
   );
 }
 
-function PatientDialog({ open, onOpenChange, initial, onSaved }) {
-  const [form, setForm] = useState(EMPTY_PATIENT);
+function PaymentBadge({ status }) {
+  const map = {
+    Paid: "bg-vb-primary/15 text-vb-primary border-vb-primary/30",
+    Pending: "bg-[#C05A5A]/10 text-[#C05A5A] border-[#C05A5A]/30",
+    Partial: "bg-vb-secondary/15 text-vb-secondary border-vb-secondary/40",
+  };
+  return <span className={`text-[10px] uppercase tracking-[0.18em] font-body px-2 py-1 rounded-full border ${map[status] || ""}`}>{status || "—"}</span>;
+}
+
+function OutletDialog({ open, onOpenChange, initial, onSaved }) {
+  const [form, setForm] = useState(EMPTY_OUTLET);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (open) {
-      setForm(initial ? { ...EMPTY_PATIENT, ...initial, age: initial.age ?? "" } : EMPTY_PATIENT);
+      if (initial) {
+        setForm({
+          ...EMPTY_OUTLET, ...initial,
+          quantity: initial.quantity ?? "",
+          order_value: initial.order_value ?? "",
+          payment_received: initial.payment_received ?? "",
+          products: Array.isArray(initial.products) ? initial.products : [],
+          visit_date: initial.visit_date || EMPTY_OUTLET.visit_date,
+        });
+      } else {
+        setForm(EMPTY_OUTLET);
+      }
     }
   }, [open, initial]);
 
-  const update = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const upd = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const toggleProduct = (p) => {
+    const list = form.products.includes(p) ? form.products.filter((x) => x !== p) : [...form.products, p];
+    setForm({ ...form, products: list });
+  };
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!form.name.trim() || !form.city.trim()) {
-      toast.error("Name and City are required");
+    if (!form.medical_name.trim() || !form.city.trim()) {
+      toast.error("Medical name and City are required");
       return;
     }
     setSubmitting(true);
     try {
-      const payload = { ...form, age: form.age === "" ? null : Number(form.age) };
+      const payload = {
+        ...form,
+        quantity: form.quantity === "" ? 0 : Number(form.quantity),
+        order_value: form.order_value === "" ? 0 : Number(form.order_value),
+        payment_received: form.payment_received === "" ? 0 : Number(form.payment_received),
+      };
       if (initial?.id) {
-        await api.patch(`/patients/${initial.id}`, payload);
-        toast.success("Record updated");
+        await api.patch(`/outlets/${initial.id}`, payload);
+        toast.success("Outlet record updated");
       } else {
-        await api.post(`/patients`, payload);
-        toast.success("Record added");
+        await api.post(`/outlets`, payload);
+        toast.success("Outlet record added");
       }
       onSaved();
       onOpenChange(false);
@@ -87,71 +135,89 @@ function PatientDialog({ open, onOpenChange, initial, onSaved }) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto bg-vb-bg border-vb-border" data-testid="patient-dialog">
+      <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto bg-vb-bg border-vb-border" data-testid="outlet-dialog">
         <DialogHeader>
           <DialogTitle className="font-display text-2xl text-vb-text">
-            {initial?.id ? "Edit patient record" : "New patient record"}
+            {initial?.id ? "Edit medical store visit" : "New medical store visit"}
           </DialogTitle>
           <DialogDescription className="font-body text-vb-text-muted">
-            Capture personal details, vitals and notes.
+            Capture the chemist details, products supplied, and payment status.
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={submit} className="space-y-6 mt-2">
           <div>
-            <div className="text-xs uppercase tracking-[0.2em] text-vb-primary font-body mb-3">Personal</div>
+            <div className="text-xs uppercase tracking-[0.2em] text-vb-primary font-body mb-3">Outlet</div>
             <div className="grid md:grid-cols-2 gap-4">
-              <div><Label className="font-body text-xs">Full name *</Label>
-                <Input data-testid="patient-name" value={form.name} onChange={update("name")} className="mt-1 bg-white border-vb-border" required /></div>
+              <div><Label className="font-body text-xs">Medical / Pharmacy name *</Label>
+                <Input data-testid="outlet-name" value={form.medical_name} onChange={upd("medical_name")} className="mt-1 bg-white border-vb-border" required /></div>
+              <div><Label className="font-body text-xs">Owner / Contact</Label>
+                <Input data-testid="outlet-owner" value={form.owner_name} onChange={upd("owner_name")} className="mt-1 bg-white border-vb-border" /></div>
               <div><Label className="font-body text-xs">Phone</Label>
-                <Input data-testid="patient-phone" value={form.phone} onChange={update("phone")} className="mt-1 bg-white border-vb-border" /></div>
-              <div><Label className="font-body text-xs">Age</Label>
-                <Input data-testid="patient-age" type="number" min="0" value={form.age} onChange={update("age")} className="mt-1 bg-white border-vb-border" /></div>
-              <div>
-                <Label className="font-body text-xs">Gender</Label>
-                <Select value={form.gender || ""} onValueChange={(v) => setForm({ ...form, gender: v })}>
-                  <SelectTrigger data-testid="patient-gender" className="mt-1 bg-white border-vb-border"><SelectValue placeholder="Select" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Male">Male</SelectItem>
-                    <SelectItem value="Female">Female</SelectItem>
-                    <SelectItem value="Other">Other</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+                <Input data-testid="outlet-phone" value={form.phone} onChange={upd("phone")} className="mt-1 bg-white border-vb-border" /></div>
+              <div><Label className="font-body text-xs">GST number</Label>
+                <Input data-testid="outlet-gst" value={form.gst_number} onChange={upd("gst_number")} className="mt-1 bg-white border-vb-border" /></div>
               <div><Label className="font-body text-xs">City *</Label>
-                <Input data-testid="patient-city" value={form.city} onChange={update("city")} className="mt-1 bg-white border-vb-border" required /></div>
+                <Input data-testid="outlet-city" value={form.city} onChange={upd("city")} className="mt-1 bg-white border-vb-border" required /></div>
               <div><Label className="font-body text-xs">Address</Label>
-                <Input data-testid="patient-address" value={form.address} onChange={update("address")} className="mt-1 bg-white border-vb-border" /></div>
+                <Input data-testid="outlet-address" value={form.address} onChange={upd("address")} className="mt-1 bg-white border-vb-border" /></div>
             </div>
           </div>
 
           <div>
-            <div className="text-xs uppercase tracking-[0.2em] text-vb-primary font-body mb-3">Vitals & Medical</div>
-            <div className="grid md:grid-cols-2 gap-4">
-              <div><Label className="font-body text-xs">Medical condition</Label>
-                <Input data-testid="patient-medical-condition" value={form.medical_condition} onChange={update("medical_condition")} className="mt-1 bg-white border-vb-border" placeholder="e.g. Diabetes Type 2" /></div>
-              <div><Label className="font-body text-xs">Blood pressure</Label>
-                <Input data-testid="patient-bp" value={form.blood_pressure} onChange={update("blood_pressure")} className="mt-1 bg-white border-vb-border" placeholder="e.g. 120/80" /></div>
-              <div><Label className="font-body text-xs">Sugar level</Label>
-                <Input data-testid="patient-sugar" value={form.sugar_level} onChange={update("sugar_level")} className="mt-1 bg-white border-vb-border" placeholder="e.g. 110 mg/dL" /></div>
-              <div><Label className="font-body text-xs">Weight</Label>
-                <Input data-testid="patient-weight" value={form.weight} onChange={update("weight")} className="mt-1 bg-white border-vb-border" placeholder="e.g. 72 kg" /></div>
-              <div><Label className="font-body text-xs">Height</Label>
-                <Input data-testid="patient-height" value={form.height} onChange={update("height")} className="mt-1 bg-white border-vb-border" placeholder="e.g. 170 cm" /></div>
-              <div><Label className="font-body text-xs">Doctor referral</Label>
-                <Input data-testid="patient-doctor" value={form.doctor_referral} onChange={update("doctor_referral")} className="mt-1 bg-white border-vb-border" /></div>
-              <div className="md:col-span-2"><Label className="font-body text-xs">Existing medications</Label>
-                <Textarea data-testid="patient-medications" value={form.medications} onChange={update("medications")} className="mt-1 bg-white border-vb-border" rows={2} /></div>
-              <div className="md:col-span-2"><Label className="font-body text-xs">Allergies</Label>
-                <Textarea data-testid="patient-allergies" value={form.allergies} onChange={update("allergies")} className="mt-1 bg-white border-vb-border" rows={2} /></div>
-              <div className="md:col-span-2"><Label className="font-body text-xs">Notes</Label>
-                <Textarea data-testid="patient-notes" value={form.notes} onChange={update("notes")} className="mt-1 bg-white border-vb-border" rows={3} /></div>
+            <div className="text-xs uppercase tracking-[0.2em] text-vb-primary font-body mb-3">Products supplied</div>
+            <div className="grid sm:grid-cols-2 gap-2 bg-white border border-vb-border rounded-xl p-4">
+              {PRODUCTS.map((p) => (
+                <label key={p} className="flex items-center gap-3 text-sm font-body text-vb-text cursor-pointer py-1">
+                  <Checkbox
+                    checked={form.products.includes(p)}
+                    onCheckedChange={() => toggleProduct(p)}
+                    data-testid={`product-${p.split(" ")[0].toLowerCase()}`}
+                  />
+                  <span>{p}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-xs uppercase tracking-[0.2em] text-vb-primary font-body mb-3">Order & payment</div>
+            <div className="grid md:grid-cols-3 gap-4">
+              <div><Label className="font-body text-xs">Total quantity</Label>
+                <Input data-testid="outlet-qty" type="number" min="0" value={form.quantity} onChange={upd("quantity")} className="mt-1 bg-white border-vb-border" /></div>
+              <div><Label className="font-body text-xs">Order value (₹)</Label>
+                <Input data-testid="outlet-order-value" type="number" min="0" step="0.01" value={form.order_value} onChange={upd("order_value")} className="mt-1 bg-white border-vb-border" /></div>
+              <div>
+                <Label className="font-body text-xs">Payment status</Label>
+                <Select value={form.payment_status} onValueChange={(v) => setForm({ ...form, payment_status: v })}>
+                  <SelectTrigger data-testid="outlet-payment-status" className="mt-1 bg-white border-vb-border"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {PAYMENT_STATUSES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div><Label className="font-body text-xs">Payment received (₹)</Label>
+                <Input data-testid="outlet-payment-received" type="number" min="0" step="0.01" value={form.payment_received} onChange={upd("payment_received")} className="mt-1 bg-white border-vb-border" /></div>
+              <div><Label className="font-body text-xs">Visit date</Label>
+                <Input data-testid="outlet-visit-date" type="date" value={form.visit_date} onChange={upd("visit_date")} className="mt-1 bg-white border-vb-border" /></div>
+              <div><Label className="font-body text-xs">Follow-up date</Label>
+                <Input data-testid="outlet-followup-date" type="date" value={form.follow_up_date} onChange={upd("follow_up_date")} className="mt-1 bg-white border-vb-border" /></div>
+            </div>
+          </div>
+
+          <div>
+            <div className="text-xs uppercase tracking-[0.2em] text-vb-primary font-body mb-3">Notes</div>
+            <div className="grid gap-3">
+              <div><Label className="font-body text-xs">Feedback from chemist</Label>
+                <Textarea data-testid="outlet-feedback" value={form.feedback} onChange={upd("feedback")} rows={2} className="mt-1 bg-white border-vb-border" /></div>
+              <div><Label className="font-body text-xs">Internal notes</Label>
+                <Textarea data-testid="outlet-notes" value={form.notes} onChange={upd("notes")} rows={3} className="mt-1 bg-white border-vb-border" /></div>
             </div>
           </div>
 
           <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} data-testid="patient-cancel-button" className="rounded-xl border-vb-border bg-white">Cancel</Button>
-            <Button type="submit" disabled={submitting} data-testid="patient-save-button" className="bg-vb-primary hover:bg-vb-primary-hover text-white rounded-xl">
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} data-testid="outlet-cancel-button" className="rounded-xl border-vb-border bg-white">Cancel</Button>
+            <Button type="submit" disabled={submitting} data-testid="outlet-save-button" className="bg-vb-primary hover:bg-vb-primary-hover text-white rounded-xl">
               {submitting ? "Saving…" : initial?.id ? "Update record" : "Save record"}
             </Button>
           </DialogFooter>
@@ -165,11 +231,12 @@ export default function Dashboard() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [stats, setStats] = useState(null);
-  const [patients, setPatients] = useState([]);
+  const [outlets, setOutlets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [cityFilter, setCityFilter] = useState("");
   const [salesmanFilter, setSalesmanFilter] = useState("");
+  const [paymentFilter, setPaymentFilter] = useState("");
   const [salesmen, setSalesmen] = useState([]);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -183,13 +250,14 @@ export default function Dashboard() {
       const params = {};
       if (search) params.search = search;
       if (cityFilter) params.city = cityFilter;
+      if (paymentFilter) params.payment_status = paymentFilter;
       if (isAdmin && salesmanFilter) params.salesman_id = salesmanFilter;
 
-      const [{ data: pts }, { data: st }] = await Promise.all([
-        api.get("/patients", { params }),
+      const [{ data: rows }, { data: st }] = await Promise.all([
+        api.get("/outlets", { params }),
         api.get("/stats"),
       ]);
-      setPatients(pts);
+      setOutlets(rows);
       setStats(st);
 
       if (isAdmin && salesmen.length === 0) {
@@ -203,17 +271,14 @@ export default function Dashboard() {
     }
   };
 
-  useEffect(() => { loadAll(); /* eslint-disable-next-line */ }, [search, cityFilter, salesmanFilter]);
+  useEffect(() => { loadAll(); /* eslint-disable-next-line */ }, [search, cityFilter, salesmanFilter, paymentFilter]);
 
-  const onLogout = async () => {
-    await logout();
-    navigate("/");
-  };
+  const onLogout = async () => { await logout(); navigate("/"); };
 
   const onDelete = async () => {
     if (!confirmDelete) return;
     try {
-      await api.delete(`/patients/${confirmDelete.id}`);
+      await api.delete(`/outlets/${confirmDelete.id}`);
       toast.success("Record deleted");
       setConfirmDelete(null);
       loadAll();
@@ -225,7 +290,7 @@ export default function Dashboard() {
   const exportCsv = async () => {
     try {
       const token = localStorage.getItem("vb_token");
-      const res = await fetch(`${API}/patients/export/csv`, {
+      const res = await fetch(`${API}/outlets/export/csv`, {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
@@ -233,9 +298,7 @@ export default function Dashboard() {
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      a.href = url;
-      a.download = "vitabitz-patients.csv";
-      a.click();
+      a.href = url; a.download = "vitabitz-outlets.csv"; a.click();
       URL.revokeObjectURL(url);
       toast.success("Exported CSV");
     } catch (err) {
@@ -244,20 +307,18 @@ export default function Dashboard() {
   };
 
   const cityOptions = useMemo(() => {
-    const all = new Set(patients.map((p) => p.city).filter(Boolean));
+    const all = new Set(outlets.map((p) => p.city).filter(Boolean));
     return Array.from(all).sort();
-  }, [patients]);
+  }, [outlets]);
 
   return (
     <div className="min-h-screen bg-vb-bg" data-testid="dashboard-page">
       <header className="sticky top-0 z-20 backdrop-blur-xl bg-[#F9F8F3]/80 border-b border-vb-border/60">
         <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-2" data-testid="dashboard-brand">
-            <span className="w-8 h-8 rounded-full bg-vb-primary flex items-center justify-center">
-              <Sprout className="w-4 h-4 text-vb-bg" strokeWidth={1.8} />
-            </span>
+            <span className="w-8 h-8 rounded-full bg-vb-primary flex items-center justify-center text-vb-bg font-display font-bold leading-none">V</span>
             <span className="font-display text-xl text-vb-text">Vitabitz</span>
-            <span className="hidden md:inline text-xs uppercase tracking-[0.2em] text-vb-text-muted ml-1 font-body">CRM</span>
+            <span className="hidden md:inline text-xs uppercase tracking-[0.2em] text-vb-text-muted ml-1 font-body">Sales CRM</span>
           </Link>
           <div className="flex items-center gap-4">
             <div className="hidden sm:flex flex-col items-end">
@@ -272,15 +333,14 @@ export default function Dashboard() {
       </header>
 
       <main className="max-w-7xl mx-auto px-6 py-10">
-        {/* Heading */}
         <div className="flex flex-wrap items-end justify-between gap-4 mb-8">
           <div>
             <span className="text-xs uppercase tracking-[0.2em] text-vb-primary font-body">{isAdmin ? "Administrator" : "Salesman"}</span>
             <h1 className="font-display text-3xl sm:text-4xl text-vb-text mt-1">
-              {isAdmin ? "All field records" : "Your collection"}
+              {isAdmin ? "All field visits" : "Your visits"}
             </h1>
             <p className="text-sm text-vb-text-muted font-body mt-1">
-              {isAdmin ? "Every patient captured by your team, across cities." : "Records you've added in the field."}
+              {isAdmin ? "Every medical store visit, across cities and salesmen." : "Medical stores you've supplied to."}
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
@@ -288,53 +348,73 @@ export default function Dashboard() {
               <Download className="w-4 h-4 mr-2" strokeWidth={1.6} /> Export CSV
             </Button>
             <Button onClick={() => { setEditing(null); setDialogOpen(true); }} data-testid="new-record-button" className="bg-vb-primary hover:bg-vb-primary-hover text-white rounded-full h-11 px-5 font-body">
-              <Plus className="w-4 h-4 mr-2" strokeWidth={1.8} /> New record
+              <Plus className="w-4 h-4 mr-2" strokeWidth={1.8} /> New visit
             </Button>
           </div>
         </div>
 
-        {/* Stats */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard label="Total records" value={stats?.total_records ?? "—"} icon={Activity} accent="bg-vb-primary/10 text-vb-primary" />
-          <StatCard label="Cities covered" value={stats?.cities_covered ?? "—"} icon={MapPin} accent="bg-vb-secondary/15 text-vb-secondary" />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <StatCard label="Total visits" value={stats?.total_outlets ?? "—"} icon={Store} accent="bg-vb-primary/10 text-vb-primary" />
+          <StatCard label="Order value" value={stats ? inr(stats.total_order_value) : "—"} icon={IndianRupee} accent="bg-vb-secondary/15 text-vb-secondary" />
+          <StatCard label="Cities covered" value={stats?.cities_covered ?? "—"} icon={MapPin} accent="bg-vb-primary/10 text-vb-primary" />
           {isAdmin ? (
-            <StatCard label="Active salesmen" value={stats?.total_salesmen ?? "—"} icon={Users} accent="bg-vb-primary/10 text-vb-primary" />
+            <StatCard label="Active salesmen" value={stats?.total_salesmen ?? "—"} icon={Users} accent="bg-vb-secondary/15 text-vb-secondary" />
           ) : (
-            <StatCard label="Top city" value={stats?.top_cities?.[0]?.city || "—"} icon={MapPin} accent="bg-vb-primary/10 text-vb-primary" />
+            <StatCard label="Pending dues" value={stats?.pending_count ?? "—"} icon={AlertCircle} accent="bg-[#C05A5A]/10 text-[#C05A5A]" />
           )}
-          <StatCard label="Top entries" value={stats?.top_cities?.[0]?.count ?? "—"} icon={Activity} accent="bg-vb-secondary/15 text-vb-secondary" />
         </div>
 
-        {/* Salesman performance (admin) */}
         {isAdmin && stats?.salesman_performance?.length > 0 && (
           <div className="mt-10 bg-white border border-vb-border rounded-2xl p-6">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <span className="text-xs uppercase tracking-[0.2em] text-vb-primary font-body">Performance</span>
-                <h2 className="font-display text-2xl text-vb-text mt-1">Top salesmen</h2>
+                <h2 className="font-display text-2xl text-vb-text mt-1">Top salesmen by order value</h2>
               </div>
             </div>
             <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
               {stats.salesman_performance.map((s, idx) => (
-                <div key={s.salesman_id} data-testid={`salesman-perf-${idx}`} className="flex items-center justify-between border border-vb-border rounded-xl p-4">
-                  <div>
-                    <div className="font-display text-lg text-vb-text">{s.salesman_name}</div>
-                    <div className="text-xs uppercase tracking-[0.2em] text-vb-text-muted font-body">#{idx + 1}</div>
+                <div key={s.salesman_id} data-testid={`salesman-perf-${idx}`} className="border border-vb-border rounded-xl p-4">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <div className="font-display text-lg text-vb-text">{s.salesman_name}</div>
+                      <div className="text-xs uppercase tracking-[0.2em] text-vb-text-muted font-body mt-0.5">#{idx + 1} · {s.count} visits</div>
+                    </div>
+                    <div className="font-display text-2xl text-vb-primary tabular-nums">{inr(s.value)}</div>
                   </div>
-                  <div className="font-display text-3xl text-vb-primary tabular-nums">{s.count}</div>
                 </div>
               ))}
             </div>
           </div>
         )}
 
-        {/* Filters */}
+        {/* City breakdown */}
+        {stats?.top_cities?.length > 0 && (
+          <div className="mt-6 bg-white border border-vb-border rounded-2xl p-6">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <span className="text-xs uppercase tracking-[0.2em] text-vb-primary font-body">Geography</span>
+                <h2 className="font-display text-2xl text-vb-text mt-1">Top cities</h2>
+              </div>
+            </div>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {stats.top_cities.map((c, idx) => (
+                <div key={c.city + idx} data-testid={`city-${idx}`} className="border border-vb-border rounded-xl p-4">
+                  <div className="text-xs uppercase tracking-[0.2em] text-vb-text-muted font-body">{c.city}</div>
+                  <div className="font-display text-2xl text-vb-text mt-1">{c.count} <span className="text-sm font-body text-vb-text-muted">visits</span></div>
+                  <div className="text-sm text-vb-primary font-body mt-1">{inr(c.value)}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="mt-10 bg-white border border-vb-border rounded-2xl p-4 flex flex-wrap items-center gap-3">
           <div className="relative flex-1 min-w-[240px]">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-vb-text-muted" strokeWidth={1.6} />
-            <Input data-testid="search-input" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, phone, condition…" className="pl-10 h-11 bg-white border-vb-border focus-visible:ring-vb-primary/30" />
+            <Input data-testid="search-input" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search store, owner, phone, city…" className="pl-10 h-11 bg-white border-vb-border focus-visible:ring-vb-primary/30" />
           </div>
-          <div className="min-w-[180px]">
+          <div className="min-w-[160px]">
             <Select value={cityFilter || "__all__"} onValueChange={(v) => setCityFilter(v === "__all__" ? "" : v)}>
               <SelectTrigger data-testid="city-filter" className="h-11 bg-white border-vb-border"><SelectValue placeholder="All cities" /></SelectTrigger>
               <SelectContent>
@@ -343,8 +423,17 @@ export default function Dashboard() {
               </SelectContent>
             </Select>
           </div>
+          <div className="min-w-[160px]">
+            <Select value={paymentFilter || "__all__"} onValueChange={(v) => setPaymentFilter(v === "__all__" ? "" : v)}>
+              <SelectTrigger data-testid="payment-filter" className="h-11 bg-white border-vb-border"><SelectValue placeholder="All payments" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">All payments</SelectItem>
+                {PAYMENT_STATUSES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
           {isAdmin && (
-            <div className="min-w-[200px]">
+            <div className="min-w-[180px]">
               <Select value={salesmanFilter || "__all__"} onValueChange={(v) => setSalesmanFilter(v === "__all__" ? "" : v)}>
                 <SelectTrigger data-testid="salesman-filter" className="h-11 bg-white border-vb-border"><SelectValue placeholder="All salesmen" /></SelectTrigger>
                 <SelectContent>
@@ -354,65 +443,78 @@ export default function Dashboard() {
               </Select>
             </div>
           )}
-          {(search || cityFilter || salesmanFilter) && (
-            <Button variant="ghost" onClick={() => { setSearch(""); setCityFilter(""); setSalesmanFilter(""); }} data-testid="clear-filters" className="h-11 text-vb-text-muted">
+          {(search || cityFilter || salesmanFilter || paymentFilter) && (
+            <Button variant="ghost" onClick={() => { setSearch(""); setCityFilter(""); setSalesmanFilter(""); setPaymentFilter(""); }} data-testid="clear-filters" className="h-11 text-vb-text-muted">
               <X className="w-4 h-4 mr-1" /> Clear
             </Button>
           )}
         </div>
 
-        {/* Table */}
         <div className="mt-6 bg-white border border-vb-border rounded-2xl overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm font-body" data-testid="patients-table">
+            <table className="w-full text-sm font-body" data-testid="outlets-table">
               <thead className="bg-vb-surface/60">
                 <tr className="text-left text-xs uppercase tracking-[0.18em] text-vb-text-muted">
-                  <th className="px-6 py-4">Patient</th>
+                  <th className="px-6 py-4">Medical store</th>
                   <th className="px-4 py-4">City</th>
-                  <th className="px-4 py-4">Condition</th>
-                  <th className="px-4 py-4">Vitals</th>
+                  <th className="px-4 py-4">Products</th>
+                  <th className="px-4 py-4">Order</th>
+                  <th className="px-4 py-4">Payment</th>
                   {isAdmin && <th className="px-4 py-4">Salesman</th>}
-                  <th className="px-4 py-4">Added</th>
+                  <th className="px-4 py-4">Visit</th>
                   <th className="px-4 py-4 text-right pr-6">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan={isAdmin ? 7 : 6} className="px-6 py-12 text-center text-vb-text-muted">Loading…</td></tr>
-                ) : patients.length === 0 ? (
-                  <tr><td colSpan={isAdmin ? 7 : 6} className="px-6 py-16 text-center">
+                  <tr><td colSpan={isAdmin ? 8 : 7} className="px-6 py-12 text-center text-vb-text-muted">Loading…</td></tr>
+                ) : outlets.length === 0 ? (
+                  <tr><td colSpan={isAdmin ? 8 : 7} className="px-6 py-16 text-center">
                     <Filter className="w-6 h-6 text-vb-text-muted mx-auto mb-3" strokeWidth={1.5} />
-                    <div className="font-display text-lg text-vb-text">No records yet</div>
-                    <p className="text-sm text-vb-text-muted mt-1">Click "New record" to add your first patient.</p>
+                    <div className="font-display text-lg text-vb-text">No visits yet</div>
+                    <p className="text-sm text-vb-text-muted mt-1">Click "New visit" to log your first medical store.</p>
                   </td></tr>
-                ) : patients.map((p, idx) => (
-                  <tr key={p.id} data-testid={`patient-row-${idx}`} className={`border-t border-vb-border/60 ${idx % 2 ? "bg-vb-surface/30" : ""}`}>
+                ) : outlets.map((o, idx) => (
+                  <tr key={o.id} data-testid={`outlet-row-${idx}`} className={`border-t border-vb-border/60 ${idx % 2 ? "bg-vb-surface/30" : ""}`}>
                     <td className="px-6 py-4">
-                      <div className="font-display text-base text-vb-text">{p.name}</div>
-                      <div className="text-xs text-vb-text-muted">{p.phone || "—"}{p.age ? ` · ${p.age}y` : ""}{p.gender ? ` · ${p.gender}` : ""}</div>
+                      <div className="font-display text-base text-vb-text">{o.medical_name}</div>
+                      <div className="text-xs text-vb-text-muted">{o.owner_name || "—"}{o.phone ? ` · ${o.phone}` : ""}</div>
                     </td>
-                    <td className="px-4 py-4 text-vb-text">{p.city || "—"}</td>
-                    <td className="px-4 py-4 text-vb-text-muted">{p.medical_condition || "—"}</td>
-                    <td className="px-4 py-4 text-vb-text-muted">
-                      <div className="text-xs">BP: {p.blood_pressure || "—"}</div>
-                      <div className="text-xs">Sugar: {p.sugar_level || "—"}</div>
+                    <td className="px-4 py-4 text-vb-text">{o.city || "—"}</td>
+                    <td className="px-4 py-4 text-vb-text-muted max-w-[220px]">
+                      {Array.isArray(o.products) && o.products.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {o.products.slice(0, 2).map((p) => (
+                            <Badge key={p} variant="secondary" className="bg-vb-muted text-vb-text font-body text-[10px] font-normal">{p.split(" ")[0]}</Badge>
+                          ))}
+                          {o.products.length > 2 && <Badge variant="secondary" className="bg-vb-muted text-vb-text font-body text-[10px] font-normal">+{o.products.length - 2}</Badge>}
+                        </div>
+                      ) : "—"}
                     </td>
-                    {isAdmin && <td className="px-4 py-4 text-vb-text">{p.salesman_name || "—"}</td>}
+                    <td className="px-4 py-4">
+                      <div className="font-display text-base text-vb-text">{inr(o.order_value)}</div>
+                      <div className="text-xs text-vb-text-muted">{o.quantity || 0} units</div>
+                    </td>
+                    <td className="px-4 py-4">
+                      <PaymentBadge status={o.payment_status} />
+                      {o.payment_received > 0 && <div className="text-xs text-vb-text-muted mt-1">{inr(o.payment_received)} received</div>}
+                    </td>
+                    {isAdmin && <td className="px-4 py-4 text-vb-text">{o.salesman_name || "—"}</td>}
                     <td className="px-4 py-4 text-xs text-vb-text-muted">
-                      {p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"}
+                      {o.visit_date || (o.created_at ? new Date(o.created_at).toLocaleDateString() : "—")}
                     </td>
                     <td className="px-4 py-4 text-right pr-6">
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" data-testid={`patient-actions-${idx}`} className="h-8 w-8">
+                          <Button variant="ghost" size="icon" data-testid={`outlet-actions-${idx}`} className="h-8 w-8">
                             <MoreHorizontal className="w-4 h-4" />
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="bg-white border-vb-border">
-                          <DropdownMenuItem onClick={() => { setEditing(p); setDialogOpen(true); }} data-testid={`edit-patient-${idx}`}>
+                          <DropdownMenuItem onClick={() => { setEditing(o); setDialogOpen(true); }} data-testid={`edit-outlet-${idx}`}>
                             <Pencil className="w-4 h-4 mr-2" /> Edit
                           </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => setConfirmDelete(p)} data-testid={`delete-patient-${idx}`} className="text-vb-destructive">
+                          <DropdownMenuItem onClick={() => setConfirmDelete(o)} data-testid={`delete-outlet-${idx}`} className="text-vb-destructive">
                             <Trash2 className="w-4 h-4 mr-2" /> Delete
                           </DropdownMenuItem>
                         </DropdownMenuContent>
@@ -426,14 +528,14 @@ export default function Dashboard() {
         </div>
       </main>
 
-      <PatientDialog open={dialogOpen} onOpenChange={setDialogOpen} initial={editing} onSaved={loadAll} />
+      <OutletDialog open={dialogOpen} onOpenChange={setDialogOpen} initial={editing} onSaved={loadAll} />
 
       <AlertDialog open={!!confirmDelete} onOpenChange={(o) => !o && setConfirmDelete(null)}>
         <AlertDialogContent className="bg-vb-bg border-vb-border" data-testid="delete-confirm-dialog">
           <AlertDialogHeader>
             <AlertDialogTitle className="font-display">Delete this record?</AlertDialogTitle>
             <AlertDialogDescription className="font-body">
-              {confirmDelete?.name} from {confirmDelete?.city || "—"} will be permanently removed. This cannot be undone.
+              {confirmDelete?.medical_name} from {confirmDelete?.city || "—"} will be permanently removed. This cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
