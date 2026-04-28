@@ -266,6 +266,138 @@ async def export_csv(user: dict = Depends(get_current_user)):
     )
 
 
+@api_router.get("/outlets/export/excel")
+async def export_excel(user: dict = Depends(get_current_user)):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment
+
+    q = {} if user["role"] == "admin" else {"salesman_id": user["id"]}
+    items = await db.outlets.find(q, {"_id": 0}).sort("created_at", -1).to_list(10000)
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Outlets"
+
+    headers = [
+        "Medical / Pharmacy", "Owner", "Phone", "City", "Address", "GST No.",
+        "Products Supplied", "Total Qty", "Order Value (₹)",
+        "Payment Status", "Payment Received (₹)", "Visit Date", "Follow-up Date",
+        "Feedback", "Notes", "Salesman", "Salesman Email", "Created At",
+    ]
+    ws.append(headers)
+
+    header_fill = PatternFill("solid", fgColor="557A46")
+    header_font = Font(bold=True, color="F9F8F3")
+    for c, _ in enumerate(headers, start=1):
+        cell = ws.cell(row=1, column=c)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal="left", vertical="center")
+
+    for it in items:
+        lines = it.get("product_lines") or []
+        products_summary = " | ".join(
+            f"{ln.get('name','')} (Qty:{ln.get('qty',0)}, Rate:₹{ln.get('rate',0)}, GST:{ln.get('gst',0)}%)"
+            for ln in lines
+        ) if lines else ""
+        total_qty = sum(int(ln.get("qty") or 0) for ln in lines)
+        ws.append([
+            it.get("medical_name", ""), it.get("owner_name", ""), it.get("phone", ""),
+            it.get("city", ""), it.get("address", ""), it.get("gst_number", ""),
+            products_summary, total_qty, it.get("order_value", 0),
+            it.get("payment_status", ""), it.get("payment_received", 0),
+            it.get("visit_date", ""), it.get("follow_up_date", ""),
+            it.get("feedback", ""), it.get("notes", ""),
+            it.get("salesman_name", ""), it.get("salesman_email", ""),
+            it.get("created_at", ""),
+        ])
+
+    widths = [26, 20, 14, 14, 28, 18, 60, 10, 14, 14, 16, 12, 14, 28, 28, 18, 24, 24]
+    for i, w in enumerate(widths, start=1):
+        ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = w
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": "attachment; filename=vitabitz-outlets.xlsx"},
+    )
+
+
+@api_router.get("/outlets/export/pdf")
+async def export_pdf(user: dict = Depends(get_current_user)):
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib import colors
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+
+    q = {} if user["role"] == "admin" else {"salesman_id": user["id"]}
+    items = await db.outlets.find(q, {"_id": 0}).sort("created_at", -1).to_list(10000)
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=12*mm, rightMargin=12*mm, topMargin=14*mm, bottomMargin=12*mm)
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle("title", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=18, textColor=colors.HexColor("#1A2B1D"), alignment=0)
+    sub_style = ParagraphStyle("sub", parent=styles["Normal"], fontSize=9, textColor=colors.HexColor("#6B7B6E"))
+    cell_style = ParagraphStyle("cell", parent=styles["Normal"], fontSize=8, leading=10, textColor=colors.HexColor("#1A2B1D"))
+
+    story = [
+        Paragraph("Vitabitz · Sales CRM Report", title_style),
+        Paragraph(
+            f"Role: {user['role'].title()} &nbsp;·&nbsp; Generated: {datetime.now(timezone.utc).strftime('%d %b %Y, %H:%M UTC')} &nbsp;·&nbsp; Records: {len(items)}",
+            sub_style,
+        ),
+        Spacer(1, 8),
+    ]
+
+    headers = ["Medical Store", "City", "Products", "Order ₹", "Payment", "Salesman", "Visit"]
+    data = [headers]
+    for it in items:
+        lines = it.get("product_lines") or []
+        prods = "<br/>".join(
+            f"• {ln.get('name','')} — {ln.get('qty',0)} @ ₹{ln.get('rate',0)} (GST {ln.get('gst',0)}%)"
+            for ln in lines
+        ) if lines else "—"
+        data.append([
+            Paragraph(f"<b>{it.get('medical_name','')}</b><br/><font color='#6B7B6E' size='7'>{it.get('owner_name','') or ''} · {it.get('phone','') or ''}</font>", cell_style),
+            Paragraph(it.get("city", "—"), cell_style),
+            Paragraph(prods, cell_style),
+            Paragraph(f"₹ {it.get('order_value', 0):,.0f}", cell_style),
+            Paragraph(it.get("payment_status", "—"), cell_style),
+            Paragraph(it.get("salesman_name", "—"), cell_style),
+            Paragraph(it.get("visit_date") or (it.get("created_at", "") or "")[:10], cell_style),
+        ])
+
+    col_widths = [50*mm, 22*mm, 90*mm, 22*mm, 22*mm, 30*mm, 22*mm]
+    table = Table(data, repeatRows=1, colWidths=col_widths)
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#557A46")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#F9F8F3")),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, 0), 9),
+        ("ALIGN", (0, 0), (-1, 0), "LEFT"),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#F9F8F3"), colors.HexColor("#F2EAD3")]),
+        ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#E3D9C1")),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story.append(table)
+
+    doc.build(story)
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="application/pdf",
+        headers={"Content-Disposition": "attachment; filename=vitabitz-outlets.pdf"},
+    )
+
+
 @api_router.get("/outlets/{outlet_id}")
 async def get_outlet(outlet_id: str, user: dict = Depends(get_current_user)):
     doc = await db.outlets.find_one({"id": outlet_id}, {"_id": 0})

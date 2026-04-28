@@ -7,7 +7,7 @@ import { Label } from "../components/ui/label";
 import { toast } from "sonner";
 import { Sprout, ArrowRight } from "lucide-react";
 
-const SIDE_IMG = "https://images.unsplash.com/photo-1625926947483-f00340a198dd?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NzV8MHwxfHNlYXJjaHwxfHxudXRyaXRpb24lMjB3ZWxsbmVzcyUyMHBsYW50fGVufDB8fHx8MTc3NzM3OTk2NHww&ixlib=rb-4.1.0&q=85";
+const SIDE_IMG = "https://vitabitz.com/cdn/shop/files/Slide1_jpg.jpg?v=1773142420&width=1500";
 
 export default function Login() {
   const { login } = useAuth();
@@ -32,18 +32,22 @@ export default function Login() {
   return (
     <div className="min-h-screen grid md:grid-cols-2 bg-vb-bg" data-testid="login-page">
       <div className="hidden md:block relative">
-        <img src={SIDE_IMG} alt="Vitabitz" className="absolute inset-0 w-full h-full object-cover" />
-        <div className="absolute inset-0 bg-vb-text/50" />
+        <img src={SIDE_IMG} alt="Vitabitz Wellness Gummies" className="absolute inset-0 w-full h-full object-cover" />
+        <div className="absolute inset-0 bg-gradient-to-br from-vb-text/70 via-vb-text/40 to-vb-text/60" />
         <div className="absolute inset-0 p-12 flex flex-col justify-between text-vb-bg">
           <Link to="/" className="flex items-center gap-2" data-testid="login-brand-link">
-            <span className="w-8 h-8 rounded-full bg-vb-bg flex items-center justify-center">
-              <Sprout className="w-4 h-4 text-vb-primary" strokeWidth={1.8} />
-            </span>
-            <span className="font-display text-xl">Vitabitz</span>
+            <span className="w-9 h-9 rounded-full bg-vb-bg flex items-center justify-center font-display text-vb-primary font-bold">V</span>
+            <div className="leading-tight">
+              <div className="font-display text-xl">Vitabitz</div>
+              <div className="text-[9px] uppercase tracking-[0.25em] text-vb-bg/70 font-body">CRM · Sales OS</div>
+            </div>
           </Link>
           <div>
-            <h2 className="font-display text-4xl leading-tight">A calm CRM for the field.</h2>
-            <p className="font-body text-sm mt-3 text-vb-bg/80 max-w-md">Track every patient, every city, every salesman — in one private workspace.</p>
+            <div className="inline-flex items-center gap-2 bg-white/10 backdrop-blur border border-white/20 px-3 py-1.5 rounded-full mb-5">
+              <span className="text-[10px] uppercase tracking-[0.25em] font-body">India's Leading Wellness Brand</span>
+            </div>
+            <h2 className="font-display text-4xl leading-tight">Track every gummy.<br/><span className="italic">Every chemist. Every city.</span></h2>
+            <p className="font-body text-sm mt-3 text-vb-bg/80 max-w-md">Biotin, Melatonin, Kids Multivitamin & more — your team's field activity, captured live.</p>
           </div>
         </div>
       </div>
@@ -52,9 +56,7 @@ export default function Login() {
         <form onSubmit={handle} className="w-full max-w-sm" data-testid="login-form">
           <div className="md:hidden mb-8">
             <Link to="/" className="flex items-center gap-2">
-              <span className="w-7 h-7 rounded-full bg-vb-primary flex items-center justify-center">
-                <Sprout className="w-3.5 h-3.5 text-vb-bg" strokeWidth={1.8} />
-              </span>
+              <span className="w-7 h-7 rounded-full bg-vb-primary flex items-center justify-center font-display text-vb-bg text-sm font-bold">V</span>
               <span className="font-display text-lg text-vb-text">Vitabitz</span>
             </Link>
           </div>

@@ -23,7 +23,7 @@ import {
 import { Badge } from "../components/ui/badge";
 import {
   LogOut, Plus, Search, Download, MapPin, Users, Activity, IndianRupee,
-  Pencil, Trash2, MoreHorizontal, Filter, X, Store, AlertCircle
+  Pencil, Trash2, MoreHorizontal, Filter, X, Store, AlertCircle, FileSpreadsheet, FileText
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -351,10 +351,10 @@ export default function Dashboard() {
     }
   };
 
-  const exportCsv = async () => {
+  const exportFile = async (format) => {
     try {
       const token = localStorage.getItem("vb_token");
-      const res = await fetch(`${API}/outlets/export/csv`, {
+      const res = await fetch(`${API}/outlets/export/${format}`, {
         credentials: "include",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
@@ -362,9 +362,11 @@ export default function Dashboard() {
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      a.href = url; a.download = "vitabitz-outlets.csv"; a.click();
+      a.href = url;
+      a.download = `vitabitz-outlets.${format === "excel" ? "xlsx" : format}`;
+      a.click();
       URL.revokeObjectURL(url);
-      toast.success("Exported CSV");
+      toast.success(`Exported ${format.toUpperCase()}`);
     } catch (err) {
       toast.error("Export failed");
     }
@@ -408,9 +410,24 @@ export default function Dashboard() {
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
-            <Button onClick={exportCsv} variant="outline" data-testid="export-csv-button" className="rounded-full border-vb-border bg-white h-11 px-5 font-body">
-              <Download className="w-4 h-4 mr-2" strokeWidth={1.6} /> Export CSV
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" data-testid="export-menu-button" className="rounded-full border-vb-border bg-white h-11 px-5 font-body">
+                  <Download className="w-4 h-4 mr-2" strokeWidth={1.6} /> Export
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="bg-white border-vb-border w-44">
+                <DropdownMenuItem onClick={() => exportFile("excel")} data-testid="export-excel">
+                  <FileSpreadsheet className="w-4 h-4 mr-2 text-vb-primary" /> Excel (.xlsx)
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => exportFile("pdf")} data-testid="export-pdf">
+                  <FileText className="w-4 h-4 mr-2 text-vb-secondary" /> PDF
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => exportFile("csv")} data-testid="export-csv">
+                  <Download className="w-4 h-4 mr-2 text-vb-text-muted" /> CSV
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             <Button onClick={() => { setEditing(null); setDialogOpen(true); }} data-testid="new-record-button" className="bg-vb-primary hover:bg-vb-primary-hover text-white rounded-full h-11 px-5 font-body">
               <Plus className="w-4 h-4 mr-2" strokeWidth={1.8} /> New visit
             </Button>

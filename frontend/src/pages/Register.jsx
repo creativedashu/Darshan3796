@@ -7,7 +7,7 @@ import { Label } from "../components/ui/label";
 import { toast } from "sonner";
 import { Sprout, ArrowRight } from "lucide-react";
 
-const SIDE_IMG = "https://images.unsplash.com/photo-1666819691822-29a09f0992e5?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxODd8MHwxfHNlYXJjaHwxfHxoZWFsdGh5JTIwZm9vZCUyMGJvd2x8ZW58MHx8fHwxNzc3MzYyODg4fDA&ixlib=rb-4.1.0&q=85";
+const SIDE_IMG = "https://vitabitz.com/cdn/shop/files/slide2_jpg.jpg?v=1773142525&width=1500";
 
 export default function Register() {
   const { register } = useAuth();
@@ -40,9 +40,7 @@ export default function Register() {
         <form onSubmit={handle} className="w-full max-w-sm" data-testid="register-form">
           <div className="md:hidden mb-8">
             <Link to="/" className="flex items-center gap-2">
-              <span className="w-7 h-7 rounded-full bg-vb-primary flex items-center justify-center">
-                <Sprout className="w-3.5 h-3.5 text-vb-bg" strokeWidth={1.8} />
-              </span>
+              <span className="w-7 h-7 rounded-full bg-vb-primary flex items-center justify-center font-display text-vb-bg text-sm font-bold">V</span>
               <span className="font-display text-lg text-vb-text">Vitabitz</span>
             </Link>
           </div>
@@ -81,13 +79,22 @@ export default function Register() {
       </div>
 
       <div className="hidden md:block relative order-1 md:order-2">
-        <img src={SIDE_IMG} alt="Vitabitz" className="absolute inset-0 w-full h-full object-cover" />
-        <div className="absolute inset-0 bg-vb-primary/40" />
+        <img src={SIDE_IMG} alt="Vitabitz Wellness" className="absolute inset-0 w-full h-full object-cover" />
+        <div className="absolute inset-0 bg-gradient-to-br from-vb-primary/50 via-vb-text/30 to-vb-secondary/40" />
         <div className="absolute inset-0 p-12 flex flex-col justify-between text-vb-bg">
-          <div />
+          <div className="flex items-center gap-2">
+            <span className="w-9 h-9 rounded-full bg-vb-bg flex items-center justify-center font-display text-vb-primary font-bold">V</span>
+            <div className="leading-tight">
+              <div className="font-display text-xl">Vitabitz</div>
+              <div className="text-[9px] uppercase tracking-[0.25em] text-vb-bg/70 font-body">Sales OS</div>
+            </div>
+          </div>
           <div>
-            <h2 className="font-display text-4xl leading-tight">Every record is a relationship.</h2>
-            <p className="font-body text-sm mt-3 text-vb-bg/90 max-w-md">Capture vitals, conditions and contact details — your own dashboard tracks the impact.</p>
+            <div className="inline-flex items-center gap-2 bg-white/10 backdrop-blur border border-white/20 px-3 py-1.5 rounded-full mb-5">
+              <span className="text-[10px] uppercase tracking-[0.25em] font-body">For Vitabitz field reps</span>
+            </div>
+            <h2 className="font-display text-4xl leading-tight">Every chemist visit,<br/><span className="italic">a clean record.</span></h2>
+            <p className="font-body text-sm mt-3 text-vb-bg/90 max-w-md">Log products supplied, GST-inclusive order value, and payment status. The dashboard does the math.</p>
           </div>
         </div>
       </div>
