@@ -23,7 +23,8 @@ import {
 import { Badge } from "../components/ui/badge";
 import {
   LogOut, Plus, Search, Download, MapPin, Users, Activity, IndianRupee,
-  Pencil, Trash2, MoreHorizontal, Filter, X, Store, AlertCircle, FileSpreadsheet, FileText
+  Pencil, Trash2, MoreHorizontal, Filter, X, Store, AlertCircle, FileSpreadsheet, FileText,
+  Wallet, Receipt
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -72,9 +73,9 @@ function StatCard({ label, value, icon: Icon, accent }) {
 
 function PaymentBadge({ status }) {
   const map = {
-    Paid: "bg-vb-primary/15 text-vb-primary border-vb-primary/30",
-    Pending: "bg-[#C05A5A]/10 text-[#C05A5A] border-[#C05A5A]/30",
-    Partial: "bg-vb-secondary/15 text-vb-secondary border-vb-secondary/40",
+    Paid: "bg-vb-success/15 text-[color:var(--vb-success)] border-vb-success/30",
+    Pending: "bg-vb-destructive/10 text-vb-destructive border-vb-destructive/30",
+    Partial: "bg-vb-accent/30 text-vb-secondary border-vb-secondary/30",
   };
   return <span className={`text-[10px] uppercase tracking-[0.18em] font-body px-2 py-1 rounded-full border ${map[status] || ""}`}>{status || "—"}</span>;
 }
@@ -372,6 +373,27 @@ export default function Dashboard() {
     }
   };
 
+  const downloadInvoice = async (outletId) => {
+    try {
+      const token = localStorage.getItem("vb_token");
+      const res = await fetch(`${API}/outlets/${outletId}/invoice`, {
+        credentials: "include",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error("Invoice failed");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Vitabitz-Invoice.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success("Invoice downloaded");
+    } catch (err) {
+      toast.error("Could not generate invoice");
+    }
+  };
+
   const cityOptions = useMemo(() => {
     const all = new Set(outlets.map((p) => p.city).filter(Boolean));
     return Array.from(all).sort();
@@ -434,14 +456,15 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard label="Total visits" value={stats?.total_outlets ?? "—"} icon={Store} accent="bg-vb-primary/10 text-vb-primary" />
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+          <StatCard label="Total visits" value={stats?.total_outlets ?? "—"} icon={Store} accent="bg-vb-primary/15 text-vb-primary" />
           <StatCard label="Order value" value={stats ? inr(stats.total_order_value) : "—"} icon={IndianRupee} accent="bg-vb-secondary/15 text-vb-secondary" />
-          <StatCard label="Cities covered" value={stats?.cities_covered ?? "—"} icon={MapPin} accent="bg-vb-primary/10 text-vb-primary" />
+          <StatCard label="Payment received" value={stats ? inr(stats.total_received) : "—"} icon={Wallet} accent="bg-[color:var(--vb-success)]/15 text-[color:var(--vb-success)]" />
+          <StatCard label="Outstanding dues" value={stats ? inr(stats.outstanding) : "—"} icon={AlertCircle} accent="bg-vb-destructive/15 text-vb-destructive" />
           {isAdmin ? (
             <StatCard label="Active salesmen" value={stats?.total_salesmen ?? "—"} icon={Users} accent="bg-vb-secondary/15 text-vb-secondary" />
           ) : (
-            <StatCard label="Pending dues" value={stats?.pending_count ?? "—"} icon={AlertCircle} accent="bg-[#C05A5A]/10 text-[#C05A5A]" />
+            <StatCard label="Cities covered" value={stats?.cities_covered ?? "—"} icon={MapPin} accent="bg-vb-primary/15 text-vb-primary" />
           )}
         </div>
 
@@ -600,6 +623,9 @@ export default function Dashboard() {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="bg-white border-vb-border">
+                          <DropdownMenuItem onClick={() => downloadInvoice(o.id)} data-testid={`invoice-outlet-${idx}`}>
+                            <Receipt className="w-4 h-4 mr-2 text-vb-primary" /> Download invoice
+                          </DropdownMenuItem>
                           <DropdownMenuItem onClick={() => { setEditing(o); setDialogOpen(true); }} data-testid={`edit-outlet-${idx}`}>
                             <Pencil className="w-4 h-4 mr-2" /> Edit
                           </DropdownMenuItem>

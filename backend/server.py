@@ -398,8 +398,182 @@ async def export_pdf(user: dict = Depends(get_current_user)):
     )
 
 
-@api_router.get("/outlets/{outlet_id}")
-async def get_outlet(outlet_id: str, user: dict = Depends(get_current_user)):
+@api_router.get("/outlets/{outlet_id}/invoice")
+async def outlet_invoice(outlet_id: str, user: dict = Depends(get_current_user)):
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib import colors
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+
+    doc_data = await db.outlets.find_one({"id": outlet_id}, {"_id": 0})
+    if not doc_data:
+        raise HTTPException(status_code=404, detail="Outlet not found")
+    if user["role"] != "admin" and doc_data["salesman_id"] != user["id"]:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+    buf = io.BytesIO()
+    pdf = SimpleDocTemplate(buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=18 * mm, bottomMargin=18 * mm)
+    styles = getSampleStyleSheet()
+    ORANGE = colors.HexColor("#E07A3A")
+    PURPLE = colors.HexColor("#5E3F8E")
+    DARK = colors.HexColor("#1F1B33")
+    MUTED = colors.HexColor("#6E6884")
+    BORDER = colors.HexColor("#E8DCC4")
+
+    h_brand = ParagraphStyle("brand", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=22, textColor=DARK, alignment=0, leading=24)
+    h_sub = ParagraphStyle("sub", parent=styles["Normal"], fontSize=9, textColor=MUTED, leading=11)
+    h_label = ParagraphStyle("lbl", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=8, textColor=MUTED, leading=10)
+    h_value = ParagraphStyle("val", parent=styles["Normal"], fontName="Helvetica", fontSize=10, textColor=DARK, leading=12)
+    h_section = ParagraphStyle("sec", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=10, textColor=PURPLE, leading=12)
+
+    story = []
+    invoice_no = "VB-" + (doc_data["id"][:8].upper())
+    issued = datetime.now(timezone.utc).strftime("%d %b %Y")
+
+    # Header band
+    header_tbl = Table(
+        [[
+            Paragraph("<b>VITABITZ</b>", h_brand),
+            Paragraph(f"<para align='right'><b>INVOICE</b><br/><font size='8' color='#6E6884'># {invoice_no}<br/>{issued}</font></para>", h_value),
+        ]],
+        colWidths=[100 * mm, 74 * mm],
+    )
+    header_tbl.setStyle(TableStyle([
+        ("LINEBELOW", (0, 0), (-1, -1), 2, ORANGE),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    ]))
+    story.append(header_tbl)
+    story.append(Paragraph("India's Leading Wellness Brand · Sales CRM Invoice", h_sub))
+    story.append(Spacer(1, 12))
+
+    # Bill-to + meta
+    bill_to = (
+        f"<b>{doc_data.get('medical_name','')}</b><br/>"
+        f"<font color='#6E6884'>{doc_data.get('owner_name','') or ''}</font><br/>"
+        f"{doc_data.get('address','') or ''}<br/>"
+        f"{doc_data.get('city','') or ''}<br/>"
+        f"<font color='#6E6884'>Phone: {doc_data.get('phone','') or '—'}</font><br/>"
+        f"<font color='#6E6894'>GST: {doc_data.get('gst_number','') or '—'}</font>"
+    )
+    meta = (
+        f"<b>Salesman</b>: {doc_data.get('salesman_name','—')}<br/>"
+        f"<font color='#6E6884'>{doc_data.get('salesman_email','')}</font><br/><br/>"
+        f"<b>Visit date</b>: {doc_data.get('visit_date') or (doc_data.get('created_at','') or '')[:10]}<br/>"
+        f"<b>Payment status</b>: {doc_data.get('payment_status','—')}"
+    )
+    info_tbl = Table(
+        [[
+            Paragraph("<b>BILL TO</b>", h_label),
+            Paragraph("<b>VISIT INFO</b>", h_label),
+        ], [Paragraph(bill_to, h_value), Paragraph(meta, h_value)]],
+        colWidths=[90 * mm, 84 * mm],
+    )
+    info_tbl.setStyle(TableStyle([
+        ("BOX", (0, 0), (-1, -1), 0.4, BORDER),
+        ("INNERGRID", (0, 0), (-1, -1), 0.3, BORDER),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#F4E8D2")),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    ]))
+    story.append(info_tbl)
+    story.append(Spacer(1, 14))
+
+    # Items table
+    lines = doc_data.get("product_lines") or []
+    items = [["#", "Product", "Qty", "Rate (₹)", "GST %", "Subtotal (₹)", "Total (₹)"]]
+    sub_total = 0.0
+    tax_total = 0.0
+    for idx, ln in enumerate(lines, start=1):
+        rate = float(ln.get("rate") or 0)
+        qty = int(ln.get("qty") or 0)
+        gst = float(ln.get("gst") or 0)
+        subtotal = rate * qty
+        tax = subtotal * (gst / 100)
+        total = subtotal + tax
+        sub_total += subtotal
+        tax_total += tax
+        items.append([
+            str(idx), ln.get("name", "") or "—", str(qty),
+            f"{rate:,.2f}", f"{gst:g}%",
+            f"{subtotal:,.2f}", f"{total:,.2f}",
+        ])
+
+    items_tbl = Table(items, colWidths=[10 * mm, 64 * mm, 14 * mm, 22 * mm, 16 * mm, 24 * mm, 24 * mm], repeatRows=1)
+    items_tbl.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), PURPLE),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 9),
+        ("ALIGN", (2, 0), (-1, -1), "RIGHT"),
+        ("ALIGN", (0, 0), (1, -1), "LEFT"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#FAF6EE")]),
+        ("GRID", (0, 0), (-1, -1), 0.25, BORDER),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    story.append(items_tbl)
+    story.append(Spacer(1, 10))
+
+    grand = round(sub_total + tax_total, 2)
+    received = float(doc_data.get("payment_received") or 0)
+    balance = max(0.0, round(grand - received, 2))
+
+    totals = [
+        ["Subtotal", f"₹ {sub_total:,.2f}"],
+        ["Total GST", f"₹ {tax_total:,.2f}"],
+        ["Grand Total", f"₹ {grand:,.2f}"],
+        ["Payment Received", f"₹ {received:,.2f}"],
+        ["Balance Due", f"₹ {balance:,.2f}"],
+    ]
+    tot_tbl = Table(totals, colWidths=[40 * mm, 40 * mm], hAlign="RIGHT")
+    tot_tbl.setStyle(TableStyle([
+        ("FONTSIZE", (0, 0), (-1, -1), 10),
+        ("ALIGN", (1, 0), (1, -1), "RIGHT"),
+        ("LINEABOVE", (0, 2), (-1, 2), 0.5, BORDER),
+        ("FONTNAME", (0, 2), (-1, 2), "Helvetica-Bold"),
+        ("BACKGROUND", (0, 4), (-1, 4), ORANGE),
+        ("TEXTCOLOR", (0, 4), (-1, 4), colors.white),
+        ("FONTNAME", (0, 4), (-1, 4), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 4), (-1, 4), 11),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story.append(tot_tbl)
+    story.append(Spacer(1, 16))
+
+    if doc_data.get("notes") or doc_data.get("feedback"):
+        story.append(Paragraph("Notes", h_section))
+        if doc_data.get("feedback"):
+            story.append(Paragraph(f"<b>Chemist feedback:</b> {doc_data['feedback']}", h_value))
+        if doc_data.get("notes"):
+            story.append(Paragraph(f"<b>Internal notes:</b> {doc_data['notes']}", h_value))
+        story.append(Spacer(1, 8))
+
+    story.append(Paragraph(
+        "<para align='center'><font size='8' color='#6E6884'>Thank you for stocking Vitabitz.<br/>"
+        "This is a system-generated invoice from the Vitabitz Sales CRM.</font></para>",
+        h_value,
+    ))
+
+    pdf.build(story)
+    buf.seek(0)
+    fn = f"Vitabitz-Invoice-{invoice_no}.pdf"
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename={fn}"},
+    )
     doc = await db.outlets.find_one({"id": outlet_id}, {"_id": 0})
     if not doc:
         raise HTTPException(status_code=404, detail="Outlet not found")
@@ -464,6 +638,7 @@ async def stats(user: dict = Depends(get_current_user)):
 
     pending_q = {**base_q, "payment_status": {"$in": ["Pending", "Partial"]}}
     pending_count = await db.outlets.count_documents(pending_q)
+    outstanding = max(0.0, round((totals["total"] or 0) - (totals["received"] or 0), 2))
 
     result = {
         "total_outlets": total,
@@ -471,6 +646,7 @@ async def stats(user: dict = Depends(get_current_user)):
         "top_cities": by_city,
         "total_order_value": totals["total"],
         "total_received": totals["received"],
+        "outstanding": outstanding,
         "pending_count": pending_count,
     }
 

@@ -11,7 +11,7 @@ module.exports = {
       borderRadius: {
         lg: 'var(--radius)',
         md: 'calc(var(--radius) - 2px)',
-        sm: 'calc(var(--radius) - 4px)'
+        sm: 'calc(var(--radius) - 4px)',
       },
       colors: {
         background: 'hsl(var(--background))',
@@ -27,15 +27,19 @@ module.exports = {
         input: 'hsl(var(--input))',
         ring: 'hsl(var(--ring))',
         vb: {
-          bg: '#F9F8F3',
-          surface: '#F2EAD3',
-          primary: '#557A46',
-          'primary-hover': '#446437',
-          secondary: '#C08261',
-          text: '#1A2B1D',
-          'text-muted': '#6B7B6E',
-          border: '#E3D9C1',
-          muted: '#EBE4D3',
+          bg: '#FAF6EE',
+          surface: '#F4E8D2',
+          primary: '#E07A3A',
+          'primary-hover': '#C76A2E',
+          secondary: '#5E3F8E',
+          'secondary-hover': '#4D3478',
+          accent: '#F5C66B',
+          text: '#1F1B33',
+          'text-muted': '#6E6884',
+          border: '#E8DCC4',
+          muted: '#F1E7D2',
+          destructive: '#C04848',
+          success: '#2F7D4F',
         },
       },
       keyframes: {

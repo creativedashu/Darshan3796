@@ -5,18 +5,21 @@
 @tailwind utilities;
 
 :root {
-  --vb-bg: #F9F8F3;
-  --vb-surface: #F2EAD3;
+  /* Vitabitz brand palette: Biotin orange + Melatonin purple on cream */
+  --vb-bg: #FAF6EE;
+  --vb-surface: #F4E8D2;
   --vb-card: #FFFFFF;
-  --vb-primary: #557A46;
-  --vb-primary-hover: #446437;
-  --vb-secondary: #C08261;
-  --vb-secondary-hover: #A86D4F;
-  --vb-text: #1A2B1D;
-  --vb-text-muted: #6B7B6E;
-  --vb-border: #E3D9C1;
-  --vb-muted: #EBE4D3;
-  --vb-destructive: #C05A5A;
+  --vb-primary: #E07A3A;          /* Biotin orange — primary CTA */
+  --vb-primary-hover: #C76A2E;
+  --vb-secondary: #5E3F8E;         /* Melatonin purple */
+  --vb-secondary-hover: #4D3478;
+  --vb-accent: #F5C66B;             /* warm gold accent (Kids gummies) */
+  --vb-text: #1F1B33;               /* deep purple-black */
+  --vb-text-muted: #6E6884;
+  --vb-border: #E8DCC4;
+  --vb-muted: #F1E7D2;
+  --vb-destructive: #C04848;
+  --vb-success: #2F7D4F;
 }
 
 html, body, #root {
@@ -32,32 +35,29 @@ html, body, #root {
   font-feature-settings: "ss01", "ss02";
   letter-spacing: -0.02em;
 }
-
-.font-body {
-  font-family: 'Manrope', system-ui, sans-serif;
-}
+.font-body { font-family: 'Manrope', system-ui, sans-serif; }
 
 @layer base {
   :root {
-    --background: 48 32% 96%;
-    --foreground: 130 25% 14%;
+    --background: 40 50% 96%;
+    --foreground: 250 27% 15%;
     --card: 0 0% 100%;
-    --card-foreground: 130 25% 14%;
+    --card-foreground: 250 27% 15%;
     --popover: 0 0% 100%;
-    --popover-foreground: 130 25% 14%;
-    --primary: 105 27% 38%;
-    --primary-foreground: 48 32% 96%;
-    --secondary: 22 41% 56%;
+    --popover-foreground: 250 27% 15%;
+    --primary: 22 73% 55%;            /* Biotin orange */
+    --primary-foreground: 40 50% 96%;
+    --secondary: 263 38% 40%;          /* Melatonin purple */
     --secondary-foreground: 0 0% 100%;
-    --muted: 42 32% 87%;
-    --muted-foreground: 130 8% 45%;
-    --accent: 42 39% 91%;
-    --accent-foreground: 130 25% 14%;
-    --destructive: 0 41% 56%;
+    --muted: 38 39% 88%;
+    --muted-foreground: 252 11% 47%;
+    --accent: 40 39% 90%;
+    --accent-foreground: 250 27% 15%;
+    --destructive: 0 49% 52%;
     --destructive-foreground: 0 0% 100%;
-    --border: 42 35% 82%;
-    --input: 42 35% 82%;
-    --ring: 105 27% 38%;
+    --border: 38 38% 84%;
+    --input: 38 38% 84%;
+    --ring: 22 73% 55%;
     --radius: 0.875rem;
   }
 }
@@ -67,19 +67,9 @@ html, body, #root {
   body { @apply bg-background text-foreground; }
 }
 
-/* Subtle grain overlay for depth */
-.grain::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image: url("data:image/svg+xml;utf8,<svg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.07 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  opacity: 0.5;
-}
-
 ::selection {
-  background: #557A46;
-  color: #F9F8F3;
+  background: #E07A3A;
+  color: #FAF6EE;
 }
 
 /* Scrollbar */
