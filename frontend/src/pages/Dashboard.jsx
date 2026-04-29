@@ -27,6 +27,8 @@ import {
   Wallet, Receipt
 } from "lucide-react";
 import { toast } from "sonner";
+import Parties from "./Parties";
+import Sales from "./Sales";
 
 const PRODUCTS = [
   "Biotin 3-in-1 Gummies",
@@ -306,6 +308,7 @@ export default function Dashboard() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
+  const [activeTab, setActiveTab] = useState("visits");
 
   const isAdmin = user?.role === "admin";
 
@@ -421,6 +424,33 @@ export default function Dashboard() {
       </header>
 
       <main className="max-w-7xl mx-auto px-6 py-10">
+        <div className="flex items-center gap-1 mb-8 border-b border-vb-border">
+          {[
+            { k: "visits", label: "Field Visits" },
+            { k: "parties", label: "Parties" },
+            { k: "sales", label: "Sales / Invoices" },
+          ].map((t) => (
+            <button
+              key={t.k}
+              onClick={() => setActiveTab(t.k)}
+              data-testid={`tab-${t.k}`}
+              className={`px-5 py-3 text-sm font-body relative transition ${
+                activeTab === t.k
+                  ? "text-vb-primary"
+                  : "text-vb-text-muted hover:text-vb-text"
+              }`}
+            >
+              {t.label}
+              {activeTab === t.k && (
+                <span className="absolute -bottom-px left-0 right-0 h-0.5 bg-vb-primary" />
+              )}
+            </button>
+          ))}
+        </div>
+
+        {activeTab === "parties" && <Parties />}
+        {activeTab === "sales" && <Sales />}
+        {activeTab === "visits" && (<>
         <div className="flex flex-wrap items-end justify-between gap-4 mb-8">
           <div>
             <span className="text-xs uppercase tracking-[0.2em] text-vb-primary font-body">{isAdmin ? "Administrator" : "Salesman"}</span>
@@ -641,6 +671,7 @@ export default function Dashboard() {
             </table>
           </div>
         </div>
+        </>)}
       </main>
 
       <OutletDialog open={dialogOpen} onOpenChange={setDialogOpen} initial={editing} onSaved={loadAll} />

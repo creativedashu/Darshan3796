@@ -130,6 +130,37 @@ class OutletIn(BaseModel):
     notes: Optional[str] = ""
 
 
+class PartyIn(BaseModel):
+    name: str = Field(min_length=1)
+    mobile: Optional[str] = ""
+    email: Optional[str] = ""
+    gstin: Optional[str] = ""
+    party_type: Optional[str] = "customer"     # customer | supplier
+    billing_address: Optional[str] = ""
+    city: Optional[str] = ""
+    state: Optional[str] = ""
+    opening_balance: Optional[float] = 0
+    notes: Optional[str] = ""
+
+
+class SaleLineIn(BaseModel):
+    name: str = ""
+    rate: Optional[float] = 0
+    qty: Optional[int] = 0
+    gst: Optional[float] = 0
+    discount: Optional[float] = 0      # percent
+
+
+class SaleIn(BaseModel):
+    party_id: str = Field(min_length=1)
+    sale_date: Optional[str] = ""
+    due_date: Optional[str] = ""
+    line_items: Optional[List[SaleLineIn]] = []
+    payment_status: Optional[str] = "Pending"
+    payment_received: Optional[float] = 0
+    notes: Optional[str] = ""
+
+
 def _compute_order_value(lines: List[dict]) -> float:
     total = 0.0
     for ln in lines or []:
@@ -138,6 +169,31 @@ def _compute_order_value(lines: List[dict]) -> float:
         gst = float(ln.get("gst") or 0)
         total += rate * qty * (1 + gst / 100.0)
     return round(total, 2)
+
+
+def _compute_sale_totals(lines: List[dict]) -> dict:
+    sub = 0.0
+    tax = 0.0
+    disc = 0.0
+    for ln in lines or []:
+        rate = float(ln.get("rate") or 0)
+        qty = float(ln.get("qty") or 0)
+        gst = float(ln.get("gst") or 0)
+        discount = float(ln.get("discount") or 0)
+        line_sub = rate * qty
+        line_disc = line_sub * (discount / 100.0)
+        line_taxable = line_sub - line_disc
+        line_tax = line_taxable * (gst / 100.0)
+        sub += line_sub
+        disc += line_disc
+        tax += line_tax
+    grand = round(sub - disc + tax, 2)
+    return {
+        "subtotal": round(sub, 2),
+        "discount_total": round(disc, 2),
+        "tax_total": round(tax, 2),
+        "grand_total": grand,
+    }
 
 
 # ===== Auth =====
@@ -685,6 +741,306 @@ async def root():
     return {"message": "Vitabitz CRM API", "status": "ok"}
 
 
+# ===== Parties =====
+@api_router.post("/parties")
+async def create_party(body: PartyIn, user: dict = Depends(get_current_user)):
+    now = datetime.now(timezone.utc).isoformat()
+    doc = body.model_dump()
+    doc.update({
+        "id": str(uuid.uuid4()),
+        "salesman_id": user["id"],
+        "salesman_name": user["name"],
+        "created_at": now,
+        "updated_at": now,
+    })
+    await db.parties.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api_router.get("/parties")
+async def list_parties(
+    user: dict = Depends(get_current_user),
+    search: Optional[str] = Query(None),
+    party_type: Optional[str] = Query(None),
+):
+    q = {} if user["role"] == "admin" else {"salesman_id": user["id"]}
+    if party_type:
+        q["party_type"] = party_type
+    if search:
+        q["$or"] = [
+            {"name": {"$regex": search, "$options": "i"}},
+            {"mobile": {"$regex": search, "$options": "i"}},
+            {"city": {"$regex": search, "$options": "i"}},
+            {"gstin": {"$regex": search, "$options": "i"}},
+        ]
+    items = await db.parties.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    return items
+
+
+@api_router.patch("/parties/{party_id}")
+async def update_party(party_id: str, body: PartyIn, user: dict = Depends(get_current_user)):
+    doc = await db.parties.find_one({"id": party_id})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Party not found")
+    if user["role"] != "admin" and doc.get("salesman_id") != user["id"]:
+        raise HTTPException(status_code=403, detail="Forbidden")
+    update = body.model_dump()
+    update["updated_at"] = datetime.now(timezone.utc).isoformat()
+    await db.parties.update_one({"id": party_id}, {"$set": update})
+    return await db.parties.find_one({"id": party_id}, {"_id": 0})
+
+
+@api_router.delete("/parties/{party_id}")
+async def delete_party(party_id: str, user: dict = Depends(get_current_user)):
+    doc = await db.parties.find_one({"id": party_id})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Party not found")
+    if user["role"] != "admin" and doc.get("salesman_id") != user["id"]:
+        raise HTTPException(status_code=403, detail="Forbidden")
+    await db.parties.delete_one({"id": party_id})
+    return {"ok": True}
+
+
+# ===== Sales / Invoices =====
+async def _next_invoice_no() -> str:
+    count = await db.sales.count_documents({})
+    return f"VB-INV-{(count + 1):05d}"
+
+
+@api_router.post("/sales")
+async def create_sale(body: SaleIn, user: dict = Depends(get_current_user)):
+    party = await db.parties.find_one({"id": body.party_id}, {"_id": 0})
+    if not party:
+        raise HTTPException(status_code=400, detail="Party not found")
+    now = datetime.now(timezone.utc).isoformat()
+    doc = body.model_dump()
+    totals = _compute_sale_totals(doc.get("line_items") or [])
+    doc.update({
+        "id": str(uuid.uuid4()),
+        "invoice_no": await _next_invoice_no(),
+        "party_name": party.get("name"),
+        "party_mobile": party.get("mobile"),
+        "party_gstin": party.get("gstin"),
+        "party_billing_address": party.get("billing_address"),
+        "party_city": party.get("city"),
+        "party_state": party.get("state"),
+        "salesman_id": user["id"],
+        "salesman_name": user["name"],
+        "salesman_email": user["email"],
+        **totals,
+        "created_at": now,
+        "updated_at": now,
+    })
+    await db.sales.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api_router.get("/sales")
+async def list_sales(
+    user: dict = Depends(get_current_user),
+    search: Optional[str] = Query(None),
+    payment_status: Optional[str] = Query(None),
+    party_id: Optional[str] = Query(None),
+):
+    q = {} if user["role"] == "admin" else {"salesman_id": user["id"]}
+    if payment_status:
+        q["payment_status"] = payment_status
+    if party_id:
+        q["party_id"] = party_id
+    if search:
+        q["$or"] = [
+            {"invoice_no": {"$regex": search, "$options": "i"}},
+            {"party_name": {"$regex": search, "$options": "i"}},
+            {"party_mobile": {"$regex": search, "$options": "i"}},
+        ]
+    items = await db.sales.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    return items
+
+
+@api_router.patch("/sales/{sale_id}")
+async def update_sale(sale_id: str, body: SaleIn, user: dict = Depends(get_current_user)):
+    doc = await db.sales.find_one({"id": sale_id})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Sale not found")
+    if user["role"] != "admin" and doc.get("salesman_id") != user["id"]:
+        raise HTTPException(status_code=403, detail="Forbidden")
+    update = body.model_dump()
+    update.update(_compute_sale_totals(update.get("line_items") or []))
+    update["updated_at"] = datetime.now(timezone.utc).isoformat()
+    await db.sales.update_one({"id": sale_id}, {"$set": update})
+    return await db.sales.find_one({"id": sale_id}, {"_id": 0})
+
+
+@api_router.delete("/sales/{sale_id}")
+async def delete_sale(sale_id: str, user: dict = Depends(get_current_user)):
+    doc = await db.sales.find_one({"id": sale_id})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Sale not found")
+    if user["role"] != "admin" and doc.get("salesman_id") != user["id"]:
+        raise HTTPException(status_code=403, detail="Forbidden")
+    await db.sales.delete_one({"id": sale_id})
+    return {"ok": True}
+
+
+@api_router.get("/sales/{sale_id}/invoice")
+async def sale_invoice(sale_id: str, user: dict = Depends(get_current_user)):
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib import colors
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+
+    doc_data = await db.sales.find_one({"id": sale_id}, {"_id": 0})
+    if not doc_data:
+        raise HTTPException(status_code=404, detail="Sale not found")
+    if user["role"] != "admin" and doc_data.get("salesman_id") != user["id"]:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+    buf = io.BytesIO()
+    pdf = SimpleDocTemplate(buf, pagesize=A4, leftMargin=18*mm, rightMargin=18*mm, topMargin=18*mm, bottomMargin=18*mm)
+    styles = getSampleStyleSheet()
+    ORANGE = colors.HexColor("#E07A3A")
+    PURPLE = colors.HexColor("#5E3F8E")
+    DARK = colors.HexColor("#1F1B33")
+    MUTED = colors.HexColor("#6E6884")
+    BORDER = colors.HexColor("#E8DCC4")
+
+    h_brand = ParagraphStyle("brand", parent=styles["Title"], fontName="Helvetica-Bold", fontSize=22, textColor=DARK, alignment=0, leading=24)
+    h_label = ParagraphStyle("lbl", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=8, textColor=MUTED, leading=10)
+    h_value = ParagraphStyle("val", parent=styles["Normal"], fontName="Helvetica", fontSize=10, textColor=DARK, leading=12)
+    h_sub = ParagraphStyle("sub", parent=styles["Normal"], fontSize=9, textColor=MUTED, leading=11)
+
+    story = []
+    invoice_no = doc_data.get("invoice_no", "")
+    sale_date = doc_data.get("sale_date") or (doc_data.get("created_at", "") or "")[:10]
+
+    header_tbl = Table(
+        [[
+            Paragraph("<b>VITABITZ</b>", h_brand),
+            Paragraph(f"<para align='right'><b>TAX INVOICE</b><br/><font size='8' color='#6E6884'># {invoice_no}<br/>{sale_date}</font></para>", h_value),
+        ]],
+        colWidths=[100*mm, 74*mm],
+    )
+    header_tbl.setStyle(TableStyle([
+        ("LINEBELOW", (0, 0), (-1, -1), 2, ORANGE),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    ]))
+    story.append(header_tbl)
+    story.append(Paragraph("India's Leading Wellness Brand · Tax Invoice", h_sub))
+    story.append(Spacer(1, 12))
+
+    bill_to = (
+        f"<b>{doc_data.get('party_name','')}</b><br/>"
+        f"{doc_data.get('party_billing_address','') or ''}<br/>"
+        f"{doc_data.get('party_city','') or ''} {doc_data.get('party_state','') or ''}<br/>"
+        f"<font color='#6E6884'>Phone: {doc_data.get('party_mobile','') or '—'}</font><br/>"
+        f"<font color='#6E6884'>GSTIN: {doc_data.get('party_gstin','') or '—'}</font>"
+    )
+    meta = (
+        f"<b>Sold by</b>: {doc_data.get('salesman_name','—')}<br/>"
+        f"<font color='#6E6884'>{doc_data.get('salesman_email','')}</font><br/><br/>"
+        f"<b>Due date</b>: {doc_data.get('due_date') or '—'}<br/>"
+        f"<b>Payment status</b>: {doc_data.get('payment_status','—')}"
+    )
+    info_tbl = Table(
+        [[Paragraph("<b>BILL TO</b>", h_label), Paragraph("<b>INVOICE INFO</b>", h_label)],
+         [Paragraph(bill_to, h_value), Paragraph(meta, h_value)]],
+        colWidths=[90*mm, 84*mm],
+    )
+    info_tbl.setStyle(TableStyle([
+        ("BOX", (0, 0), (-1, -1), 0.4, BORDER),
+        ("INNERGRID", (0, 0), (-1, -1), 0.3, BORDER),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#F4E8D2")),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    ]))
+    story.append(info_tbl)
+    story.append(Spacer(1, 14))
+
+    items = [["#", "Item", "Qty", "Rate", "Disc%", "GST%", "Amount"]]
+    for idx, ln in enumerate(doc_data.get("line_items") or [], start=1):
+        rate = float(ln.get("rate") or 0)
+        qty = int(ln.get("qty") or 0)
+        gst = float(ln.get("gst") or 0)
+        discount = float(ln.get("discount") or 0)
+        sub = rate * qty
+        disc_amt = sub * (discount / 100.0)
+        taxable = sub - disc_amt
+        amount = taxable + taxable * (gst / 100.0)
+        items.append([str(idx), ln.get("name", "") or "—", str(qty),
+                      f"{rate:,.2f}", f"{discount:g}%", f"{gst:g}%", f"{amount:,.2f}"])
+    items_tbl = Table(items, colWidths=[10*mm, 64*mm, 14*mm, 22*mm, 18*mm, 18*mm, 28*mm], repeatRows=1)
+    items_tbl.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), PURPLE),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 9),
+        ("ALIGN", (2, 0), (-1, -1), "RIGHT"),
+        ("ALIGN", (0, 0), (1, -1), "LEFT"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#FAF6EE")]),
+        ("GRID", (0, 0), (-1, -1), 0.25, BORDER),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    story.append(items_tbl)
+    story.append(Spacer(1, 10))
+
+    grand = float(doc_data.get("grand_total") or 0)
+    received = float(doc_data.get("payment_received") or 0)
+    balance = max(0.0, round(grand - received, 2))
+
+    totals = [
+        ["Subtotal", f"₹ {float(doc_data.get('subtotal') or 0):,.2f}"],
+        ["Discount", f"₹ {float(doc_data.get('discount_total') or 0):,.2f}"],
+        ["Total GST", f"₹ {float(doc_data.get('tax_total') or 0):,.2f}"],
+        ["Grand Total", f"₹ {grand:,.2f}"],
+        ["Payment Received", f"₹ {received:,.2f}"],
+        ["Balance Due", f"₹ {balance:,.2f}"],
+    ]
+    tot_tbl = Table(totals, colWidths=[40*mm, 40*mm], hAlign="RIGHT")
+    tot_tbl.setStyle(TableStyle([
+        ("FONTSIZE", (0, 0), (-1, -1), 10),
+        ("ALIGN", (1, 0), (1, -1), "RIGHT"),
+        ("LINEABOVE", (0, 3), (-1, 3), 0.5, BORDER),
+        ("FONTNAME", (0, 3), (-1, 3), "Helvetica-Bold"),
+        ("BACKGROUND", (0, 5), (-1, 5), ORANGE),
+        ("TEXTCOLOR", (0, 5), (-1, 5), colors.white),
+        ("FONTNAME", (0, 5), (-1, 5), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 5), (-1, 5), 11),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story.append(tot_tbl)
+    story.append(Spacer(1, 16))
+    if doc_data.get("notes"):
+        story.append(Paragraph(f"<b>Notes:</b> {doc_data['notes']}", h_value))
+        story.append(Spacer(1, 8))
+    story.append(Paragraph(
+        "<para align='center'><font size='8' color='#6E6884'>Thank you for your business.<br/>System-generated invoice from Vitabitz Sales CRM.</font></para>",
+        h_value,
+    ))
+    pdf.build(story)
+    buf.seek(0)
+    fn = f"{invoice_no}.pdf"
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename={fn}"},
+    )
+
+
 app.include_router(api_router)
 app.add_middleware(
     CORSMiddleware, allow_credentials=True, allow_origins=["*"],
@@ -697,6 +1053,11 @@ async def on_startup():
     await db.users.create_index("email", unique=True)
     await db.outlets.create_index("salesman_id")
     await db.outlets.create_index("city")
+    await db.parties.create_index("salesman_id")
+    await db.parties.create_index("name")
+    await db.sales.create_index("salesman_id")
+    await db.sales.create_index("party_id")
+    await db.sales.create_index("invoice_no", unique=True, sparse=True)
 
     admin_email = os.environ.get("ADMIN_EMAIL", "admin@vitabitz.com").lower()
     admin_password = os.environ.get("ADMIN_PASSWORD", "admin123")
